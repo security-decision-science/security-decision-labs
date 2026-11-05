@@ -25,7 +25,7 @@ The checklist doesn't give pass/fail overall; it says which decisions a model ca
 
 ## 2. The Assessment
 
-**Pass (16):** 1.1–1.5, 2.4, 2.6, 3.1, 3.2, 3.4, 4.1–4.6.
+**Pass (17):** 1.1–1.5, 2.4, 2.6, 3.1–3.4, 4.1–4.6.
 
 | Check | Result | Why |
 |---|---|---|
@@ -34,7 +34,6 @@ The checklist doesn't give pass/fail overall; it says which decisions a model ca
 | 2.2 Data currency | na | No calibration data |
 | 2.3 Censoring & truncation | na | No insurance data; stated for users (LIMITATIONS §2) |
 | 2.5 Telemetry | na | Out of scope (LIMITATIONS §1) |
-| 3.3 Version control | partial | Versioned; partial until releases are tagged and installable |
 | 3.5 Independent validation | fail | None yet |
 | 3.6 Calibration against observed data | fail | No study comparing outputs with observed loss data |
 
