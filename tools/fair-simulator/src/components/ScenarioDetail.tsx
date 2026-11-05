@@ -7,8 +7,10 @@ import { SanityChecks } from './SanityChecks.tsx';
 import { RangeWhisker } from './RangeWhisker.tsx';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaChart } from 'recharts';
 import { RiskScenario } from '../App.tsx';
-import { useState } from 'react';
-import { X, Edit2, TrendingUp, Trash2, Eye, EyeOff } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Edit2, TrendingUp, Trash2, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { fairApi, type FAIRCalculationResponse } from '@/utils/fairApi.ts';
+import { scenarioToCalculationRequest, defaultedFactors, DEFAULT_SPREADS } from '@/hooks/useFairCalculation.ts';
 
 interface ScenarioDetailProps {
   scenario: RiskScenario;
@@ -21,77 +23,56 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
   const [editMode, setEditMode] = useState(false);
   const [editedScenario, setEditedScenario] = useState(scenario);
   const [showSensitivity, setShowSensitivity] = useState(false);
-  const [simulations, setSimulations] = useState(10000);
+  const [simulations, setSimulations] = useState(100000);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRanges, setShowRanges] = useState(false);
+  const [result, setResult] = useState<FAIRCalculationResponse | null>(null);
+  const [calcLoading, setCalcLoading] = useState(false);
+  const [calcError, setCalcError] = useState<string | null>(null);
 
-  const calculatePrimaryLoss = (s: RiskScenario) => s.productivity + s.response + s.replacement;
-  const calculateSecondaryLoss = (s: RiskScenario) => s.fines + s.competitiveAdvantage + s.reputation;
-  
-  const calculateSLEE = (s: RiskScenario) => {
-    const primaryLoss = calculatePrimaryLoss(s);
-    const secondaryLoss = calculateSecondaryLoss(s);
-    return primaryLoss + (secondaryLoss * (s.slef / 100));
+  // Every number on this page comes from the simulation engine (risk_service /calculate)
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCalcLoading(true);
+      setCalcError(null);
+      try {
+        const res = await fairApi.calculate({
+          ...scenarioToCalculationRequest(editedScenario),
+          n_simulations: simulations,
+        });
+        if (!cancelled) setResult(res);
+      } catch (e) {
+        if (!cancelled) {
+          setResult(null);
+          setCalcError(e instanceof Error ? e.message : 'Simulation engine unavailable');
+        }
+      } finally {
+        if (!cancelled) setCalcLoading(false);
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [editedScenario, simulations]);
+
+  const k = (v: number | undefined) => (v === undefined ? '—' : `$${(v / 1000).toFixed(0)}K`);
+  const ale = result?.ale.mean;
+  const lef = result?.lef.mean;
+  const slee = result?.lm?.mean;
+  const lecData = (result?.lec ?? [])
+    .slice()
+    .sort((a, b) => a.exceedance_pct - b.exceedance_pct)
+    .map(p => ({ probability: String(p.exceedance_pct), loss: Math.round(p.loss) }));
+  const RANGE_LABEL: Record<string, string> = {
+    tef: 'TEF', susceptibility: 'Susceptibility', slef: 'SLEF', productivity: 'Productivity',
+    response: 'Response', replacement: 'Replacement', fines: 'Fines',
+    competitiveAdvantage: 'Competitive Advantage', reputation: 'Reputation',
   };
-
-  const calculateLEF = (s: RiskScenario) => {
-    return s.threatEventFrequency * (s.susceptibility / 100);
-  };
-
-  const calculateALE = (s: RiskScenario) => {
-    return calculateLEF(s) * calculateSLEE(s);
-  };
-
-  // Monte Carlo simulation
-  const runMonteCarloSimulation = () => {
-    const results: number[] = [];
-    const s = editedScenario;
-
-    for (let i = 0; i < simulations; i++) {
-      // Add variability (±20% for each factor)
-      const tefVariation = s.threatEventFrequency * (0.8 + Math.random() * 0.4);
-      const suscVariation = s.susceptibility * (0.8 + Math.random() * 0.4);
-      const primaryVariation = calculatePrimaryLoss(s) * (0.8 + Math.random() * 0.4);
-      const secondaryVariation = calculateSecondaryLoss(s) * (0.8 + Math.random() * 0.4);
-      const slefVariation = s.slef * (0.8 + Math.random() * 0.4);
-
-      const lef = tefVariation * (suscVariation / 100);
-      const slee = primaryVariation + (secondaryVariation * (slefVariation / 100));
-      const ale = lef * slee;
-
-      results.push(ale);
-    }
-
-    return results.sort((a, b) => b - a);
-  };
-
-  // Generate Loss Exceedance Curve (LEC)
-  const generateLEC = () => {
-    const results = runMonteCarloSimulation();
-    const lecData = [];
-    const step = Math.floor(results.length / 50); // 50 data points
-
-    for (let i = 0; i < results.length; i += step) {
-      const exceedanceProbability = (i / results.length) * 100;
-      lecData.push({
-        probability: exceedanceProbability.toFixed(1),
-        loss: Math.round(results[i]),
-      });
-    }
-
-    return lecData;
-  };
-
-  const lecData = generateLEC();
-  const ale = calculateALE(editedScenario);
-  const lef = calculateLEF(editedScenario);
-  const slee = calculateSLEE(editedScenario);
-
-  // Calculate percentiles from Monte Carlo
-  const results = runMonteCarloSimulation();
-  const p50 = results[Math.floor(results.length * 0.5)];
-  const p90 = results[Math.floor(results.length * 0.1)];
-  const p99 = results[Math.floor(results.length * 0.01)];
+  const defaulted = defaultedFactors(editedScenario);
+  const inputPrimary = editedScenario.productivity + editedScenario.response + editedScenario.replacement;
+  const inputSecondary = editedScenario.fines + editedScenario.competitiveAdvantage + editedScenario.reputation;
 
   const handleSave = () => {
     if (onUpdate) {
@@ -117,7 +98,7 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
       <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-6">
         <div className="bg-white rounded-2xl max-w-7xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
           {/* Header */}
-          <div className="sticky top-0 bg-white border-b border-slate-200 px-8 py-6 rounded-t-2xl flex items-start justify-between">
+          <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-8 py-6 rounded-t-2xl flex items-start justify-between">
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-2">
                 <h2 className="text-2xl text-slate-900">{scenario.name}</h2>
@@ -179,63 +160,82 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
               </div>
             )}
 
+            {/* Engine status */}
+            {calcError && (
+              <div className="mb-6 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-900">
+                Simulation engine unavailable ({calcError}). No results are shown: this page only displays engine output.
+              </div>
+            )}
+
             {/* Math Toggles - Show Calculations */}
             <div className="grid grid-cols-3 gap-4 mb-8">
               <MathToggle
                 title="Loss Event Frequency (LEF)"
-                result={`${lef.toFixed(2)}/yr`}
+                result={lef === undefined ? '—' : `${lef.toFixed(2)}/yr`}
                 formula="LEF = TEF × Susceptibility"
                 breakdown={[
-                  { label: 'TEF (events/year)', value: editedScenario.threatEventFrequency.toFixed(2) },
-                  { label: 'Susceptibility', value: `${editedScenario.susceptibility}%` },
-                  { label: 'LEF (events/year)', value: lef.toFixed(2) },
+                  { label: 'TEF P50 input (events/year)', value: editedScenario.threatEventFrequency.toFixed(2) },
+                  { label: 'Susceptibility P50 input', value: `${editedScenario.susceptibility}%` },
+                  { label: 'Mean LEF, simulated (events/year)', value: lef === undefined ? '—' : lef.toFixed(2) },
                 ]}
-                explanation="LEF represents how often loss events actually occur, combining threat frequency with your ability to resist."
+                explanation="LEF represents how often loss events actually occur, combining threat frequency with your ability to resist. The result is the mean over simulated years, using each input's full P10–P90 range."
               />
               
               <MathToggle
                 title="Loss Magnitude (LM)"
-                result={`$${(slee / 1000).toFixed(0)}K`}
-                formula="LM = Σ(Primary) + SLEF × Σ(Secondary)"
+                result={k(slee)}
+                formula="LM = Σ(Primary) + Σ(Secondary) if it occurs (probability SLEF)"
                 breakdown={[
-                  { label: 'Primary Loss', value: `$${(calculatePrimaryLoss(editedScenario) / 1000).toFixed(0)}K` },
-                  { label: 'SLEF Probability', value: `${editedScenario.slef}%` },
-                  { label: 'Secondary Loss (if occurs)', value: `$${(calculateSecondaryLoss(editedScenario) / 1000).toFixed(0)}K` },
-                  { label: 'Expected Secondary', value: `$${((calculateSecondaryLoss(editedScenario) * editedScenario.slef / 100) / 1000).toFixed(0)}K` },
-                  { label: 'Total LM', value: `$${(slee / 1000).toFixed(0)}K` },
+                  { label: 'Primary loss, sum of P50 inputs', value: k(inputPrimary) },
+                  { label: 'SLEF P50 input', value: `${editedScenario.slef}%` },
+                  { label: 'Secondary loss if it occurs, sum of P50 inputs', value: k(inputSecondary) },
+                  { label: 'Mean LM per loss event, simulated', value: k(slee) },
                 ]}
-                explanation="Loss Magnitude is the financial impact per event. Primary losses always occur; secondary losses are probabilistic (SLEF gate)."
+                explanation="Loss Magnitude is the financial impact per event. Primary losses occur on every loss event; secondary losses occur with probability SLEF. The result is the mean over simulated loss events."
               />
               
               <MathToggle
                 title="Annual Loss Exposure (ALE)"
-                result={`$${(ale / 1000).toFixed(0)}K`}
-                formula="ALE = LEF × LM"
+                result={k(ale)}
+                formula="ALE = mean annual loss"
                 breakdown={[
-                  { label: 'LEF (events/year)', value: lef.toFixed(2) },
-                  { label: 'LM (per event)', value: `$${(slee / 1000).toFixed(0)}K` },
-                  { label: 'ALE (annual)', value: `$${(ale / 1000).toFixed(0)}K` },
+                  { label: 'Mean LEF (events/year)', value: lef === undefined ? '—' : lef.toFixed(2) },
+                  { label: 'Mean LM (per event)', value: k(slee) },
+                  { label: 'Mean annual loss, simulated', value: k(ale) },
                 ]}
-                explanation="ALE is the expected annual loss, combining event frequency with magnitude."
+                explanation="ALE is the expected annual loss. Each simulated year draws its own number of loss events and a separate loss for each, so ALE ≈ mean LEF × mean LM."
               />
             </div>
 
             {/* SLEF Gate Visualization */}
             <div className="mb-8">
-              <SLEFGate scenario={editedScenario} />
+              <SLEFGate scenario={editedScenario} lmMean={slee} aleByForm={result?.ale_by_form ?? null} />
             </div>
 
             {/* Driver Chart */}
             <div className="mb-8">
-              <DriverChart scenario={editedScenario} ale={ale} />
+              <DriverChart aleByForm={result?.ale_by_form ?? null} ale={ale ?? 0} />
             </div>
 
             {/* Monte Carlo Simulation Controls */}
             <div className="bg-slate-50 rounded-xl p-6 mb-8">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h3 className="text-slate-900 mb-1">Monte Carlo Simulation</h3>
-                  <p className="text-sm text-slate-500">Simulating loss distribution with ±20% variability</p>
+                  <h3 className="text-slate-900 mb-1 flex items-center gap-2">
+                    Monte Carlo Simulation
+                    {calcLoading && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
+                  </h3>
+                  <p className="text-sm text-slate-500">
+                    Simulated annual loss from each input&apos;s P10–P90 range
+                    {result && (
+                      <> · engine {result.metadata.engine_version ?? '—'}, seed {result.metadata.random_state ?? '—'},{' '}
+                        {result.metadata.n_simulations.toLocaleString()} years · {(result.p_no_loss * 100).toFixed(0)}% of years have no loss</>
+                    )}
+                    {result?.metadata.tef_fit?.shape != null && (
+                      <> · frequency: {result.metadata.tef_fit.model === 'negbin' ? 'negative binomial' : 'lognormal rate with shock'},
+                        shape {result.metadata.tef_fit.shape >= 1e5 ? '∞ (Poisson)' : result.metadata.tef_fit.shape.toFixed(1)} ({result.metadata.tef_fit.shape_source})</>
+                    )}
+                  </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <input
@@ -243,38 +243,50 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
                     value={simulations}
                     onChange={(e) => setSimulations(Number(e.target.value))}
                     className="w-32 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    min="1000"
-                    max="50000"
-                    step="1000"
+                    min="10000"
+                    max="1000000"
+                    step="10000"
                   />
                   <span className="text-sm text-slate-500">runs</span>
                 </div>
               </div>
 
+              {defaulted.length > 0 && (
+                <div className="mb-4 bg-white border border-amber-200 rounded-lg px-4 py-3 text-xs text-amber-900">
+                  <span className="font-medium">Default ranges in use.</span> No P10/P90 was entered for{' '}
+                  {defaulted.map(k => RANGE_LABEL[k]).join(', ')}, so the simulation uses a default spread around
+                  the value you entered ({defaulted.map(k => `${RANGE_LABEL[k]} ×${DEFAULT_SPREADS[k].low}–×${DEFAULT_SPREADS[k].high}`).join('; ')}).
+                  The width of these ranges drives the percentiles and the tail: enter your own ranges to replace them.
+                </div>
+              )}
+
               {/* Key Metrics */}
               <div className="grid grid-cols-4 gap-4">
                 <div className="bg-white rounded-lg p-4 border border-slate-200">
                   <div className="text-xs text-slate-500 mb-1">Mean (ALE)</div>
-                  <div className="text-2xl text-slate-900">${(ale / 1000).toFixed(0)}K</div>
+                  <div className="text-2xl text-slate-900" data-testid="ale-mean">{k(ale)}</div>
                 </div>
                 <div className="bg-white rounded-lg p-4 border border-slate-200">
                   <div className="text-xs text-slate-500 mb-1">Median (P50)</div>
-                  <div className="text-2xl text-slate-900">${(p50 / 1000).toFixed(0)}K</div>
+                  <div className="text-2xl text-slate-900">{k(result?.ale.p50)}</div>
                 </div>
                 <div className="bg-white rounded-lg p-4 border border-slate-200">
                   <div className="text-xs text-slate-500 mb-1">90th Percentile</div>
-                  <div className="text-2xl text-slate-700">${(p90 / 1000).toFixed(0)}K</div>
+                  <div className="text-2xl text-slate-700">{k(result?.ale.p90)}</div>
                 </div>
                 <div className="bg-white rounded-lg p-4 border border-slate-200">
                   <div className="text-xs text-slate-500 mb-1">99th Percentile</div>
-                  <div className="text-2xl text-slate-700">${(p99 / 1000).toFixed(0)}K</div>
+                  <div className="text-2xl text-slate-700">{k(result?.ale.p99)}</div>
                 </div>
               </div>
             </div>
 
             {/* Loss Exceedance Curve (LEC) */}
             <div className="bg-white rounded-xl border border-slate-200 p-6 mb-8">
-              <h3 className="text-slate-900 mb-6">Loss Exceedance Curve</h3>
+              <h3 className="text-slate-900 mb-2">Loss Exceedance Curve</h3>
+              <p className="text-xs text-slate-500 mb-6">
+                Probability that annual loss exceeds each amount, from the simulation. The probability axis is not evenly spaced: the tail is shown in more detail.
+              </p>
               <ResponsiveContainer width="100%" height={400}>
                 <AreaChart data={lecData} margin={{ top: 10, right: 30, left: 20, bottom: 20 }}>
                   <defs>
@@ -345,7 +357,22 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
                   <label className="block text-sm text-slate-600 mb-2">
                     Threat Event Frequency <span className="text-slate-400">(events/year)</span>
                   </label>
-                  {!editMode && showRanges && editedScenario.ranges?.tef ? (
+                  {editedScenario.tefDecomposition ? (
+                    <div className="px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                      <div className="text-xs text-slate-600">Decomposed: contact frequency × probability of action</div>
+                      <div>
+                        <div className="text-xs text-slate-500 mb-1">Contact frequency (events/year)</div>
+                        <RangeWhisker {...editedScenario.tefDecomposition.contactFrequency} format="number" />
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-500 mb-1">Probability of action</div>
+                        <RangeWhisker {...editedScenario.tefDecomposition.probAction} format="percentage" />
+                      </div>
+                      {editMode && (
+                        <div className="text-xs text-slate-500">Set in the scenario wizard; not editable here.</div>
+                      )}
+                    </div>
+                  ) : !editMode && showRanges && editedScenario.ranges?.tef ? (
                     <div className="px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg">
                       <RangeWhisker
                         p10={editedScenario.ranges.tef.p10}
@@ -419,9 +446,9 @@ export function ScenarioDetail({ scenario, onClose, onUpdate, onDelete }: Scenar
                 </div>
 
                 <div>
-                  <div className="text-sm text-slate-600 mb-2">Calculated LEF</div>
+                  <div className="text-sm text-slate-600 mb-2">Simulated mean LEF</div>
                   <div className="px-4 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-900">
-                    {lef.toFixed(2)} events/year
+                    {lef === undefined ? '—' : lef.toFixed(2)} events/year
                   </div>
                 </div>
               </div>

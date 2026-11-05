@@ -1,13 +1,21 @@
 import { CheckCircle, Info, AlertTriangle } from 'lucide-react';
 import { RangeEstimationInput } from './RangeEstimationInput.tsx';
 import { BenchmarkInsightsLEF } from './BenchmarkInsightsLEF.tsx';
+import type { TefModel } from '@/utils/fairApi.ts';
+
+const TEF_MODELS: { value: TefModel; label: string }[] = [
+  { value: 'poisson', label: 'Poisson (default)' },
+  { value: 'negbin', label: 'Negative binomial (bursty)' },
+  { value: 'lognormal', label: 'Lognormal rate (advanced)' },
+];
 
 interface LEFStepProps {
   formData: {
     tefP10: number;
     tefP50: number;
     tefP90: number;
-    tefModel: 'poisson' | 'lognormal';
+    tefModel: TefModel;
+    tefDispersion?: number;
     tefDecompose: boolean;
     contactFreqP10: number;
     contactFreqP50: number;
@@ -26,10 +34,6 @@ interface LEFStepProps {
 }
 
 export function LEFStep({ formData, setFormData }: LEFStepProps) {
-  const calculateLEFPercentile = (tef: number, susc: number) => {
-    return tef * (susc / 100);
-  };
-
   const getOrderBoundsCheck = () => {
     const checks = [];
 
@@ -57,7 +61,6 @@ export function LEFStep({ formData, setFormData }: LEFStepProps) {
   };
 
   const checks = getOrderBoundsCheck();
-  const allChecksPass = checks.every(c => c.status === 'pass');
 
   return (
     <div className="space-y-6">
@@ -92,29 +95,58 @@ export function LEFStep({ formData, setFormData }: LEFStepProps) {
         {/* Model Selection */}
         <div className="mb-4 bg-white rounded-lg p-3 border border-slate-200">
           <label className="text-sm text-slate-700 mb-2 block">Model</label>
-          <div className="flex gap-4">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                checked={formData.tefModel === 'poisson'}
-                onChange={() => setFormData({ ...formData, tefModel: 'poisson' as 'poisson' | 'lognormal' })}
-                className="text-blue-600"
-              />
-              <span className="text-sm text-slate-900">Poisson (default)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                checked={formData.tefModel === 'lognormal'}
-                onChange={() => setFormData({ ...formData, tefModel: 'lognormal' as 'poisson' | 'lognormal' })}
-                className="text-blue-600"
-              />
-              <span className="text-sm text-slate-900">Lognormal (advanced)</span>
-            </label>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {TEF_MODELS.map(({ value, label }) => (
+              <label key={value} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="tef-model"
+                  checked={formData.tefModel === value}
+                  onChange={() => setFormData({
+                    ...formData,
+                    tefModel: value,
+                    tefDispersion: value === 'poisson' ? undefined : formData.tefDispersion,
+                    zeroInflation: value === 'poisson' ? formData.zeroInflation : false,
+                  })}
+                  className="text-blue-600"
+                />
+                <span className="text-sm text-slate-900">{label}</span>
+              </label>
+            ))}
           </div>
           <p className="text-xs text-slate-500 mt-2">
-            Poisson models count events; use Lognormal only if your SMEs think in continuous rates.
+            Poisson: a steady count. Negative binomial: some years bring a cluster of attempts (campaign
+            waves, mass exploitation); use it when the range is wider than a Poisson allows. Lognormal: your
+            range describes an uncertain rate, as tef-estimator reports it.
           </p>
+
+          {formData.tefModel !== 'poisson' && (
+            <div className="mt-3">
+              <label htmlFor="tef-dispersion" className="text-sm text-slate-700 block mb-1">
+                Burstiness (Gamma shape <em>r</em>, optional)
+              </label>
+              <input
+                id="tef-dispersion"
+                type="number"
+                min={0}
+                step="any"
+                value={formData.tefDispersion ?? ''}
+                placeholder={formData.tefModel === 'negbin' ? 'fitted to your range' : 'none'}
+                onChange={(e) => {
+                  const r = parseFloat(e.target.value);
+                  setFormData({ ...formData, tefDispersion: r > 0 ? r : undefined });
+                }}
+                className="w-48 px-3 py-1.5 border border-slate-300 rounded text-sm"
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Smaller is burstier; the average stays the same. From tef-estimator, enter its total{' '}
+                <code>annual_shape</code> with the Lognormal model. Empty:{' '}
+                {formData.tefModel === 'negbin'
+                  ? 'the shape is fitted to your P10–P90 range.'
+                  : 'no year-to-year shock, only the uncertain rate.'}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Decomposition Toggle */}
@@ -213,45 +245,31 @@ export function LEFStep({ formData, setFormData }: LEFStepProps) {
               isProbability={true}
             />
 
-            {formData.contactFreqP50 > 0 && formData.probActionP50 > 0 && (
-              <div className="bg-white border border-blue-200 rounded-lg p-3">
-                <div className="text-xs text-slate-600 mb-2">Calculated TEF from decomposition:</div>
-                <div className="grid grid-cols-3 gap-2 text-sm">
-                  <div>
-                    <div className="text-xs text-slate-500">P10</div>
-                    <div className="text-slate-900">{formData.tefP10.toFixed(2)}/year</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">P50</div>
-                    <div className="text-slate-900">{formData.tefP50.toFixed(2)}/year</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-slate-500">P90</div>
-                    <div className="text-slate-900">{formData.tefP90.toFixed(2)}/year</div>
-                  </div>
-                </div>
-              </div>
-            )}
+            <p className="text-xs text-slate-500">
+              The simulation combines the two full ranges into TEF; the result is on the scenario page.
+            </p>
           </div>
         )}
 
-        {/* Zero-inflation */}
-        <div className="mt-4">
-          <label className="flex items-start gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formData.zeroInflation}
-              onChange={(e) => setFormData({ ...formData, zeroInflation: e.target.checked })}
-              className="rounded text-blue-600 mt-0.5"
-            />
-            <div>
-              <span className="text-sm text-slate-900">Some years may have zero attempts</span>
-              <p className="text-xs text-slate-500 mt-1">
-                Enable zero-inflation when it's plausible there are years with no attempts; otherwise TEF distributions force {'>'} 0 every year.
-              </p>
-            </div>
-          </label>
-        </div>
+        {/* Zero-inflation (Poisson only: a negative binomial already allows more zero years) */}
+        {formData.tefModel === 'poisson' && (
+          <div className="mt-4">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.zeroInflation}
+                onChange={(e) => setFormData({ ...formData, zeroInflation: e.target.checked })}
+                className="rounded text-blue-600 mt-0.5"
+              />
+              <div>
+                <span className="text-sm text-slate-900">Some years may have zero attempts</span>
+                <p className="text-xs text-slate-500 mt-1">
+                  Enable zero-inflation when it's plausible there are years with no attempts; otherwise TEF distributions force {'>'} 0 every year.
+                </p>
+              </div>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Susceptibility Section */}
@@ -296,17 +314,6 @@ export function LEFStep({ formData, setFormData }: LEFStepProps) {
           <h4 className="text-sm text-blue-900">Instant Checks</h4>
         </div>
 
-        {/* LEF Preview */}
-        {formData.tefP50 > 0 && formData.susceptibilityP50 > 0 && (
-          <div className="bg-white rounded-lg p-3 mb-3">
-            <div className="text-xs text-slate-600 mb-2">LEF Preview (median):</div>
-            <div className="text-lg text-blue-600">
-              TEF<sub>P50</sub> × Susc<sub>P50</sub> = {formData.tefP50.toFixed(2)} × {formData.susceptibilityP50}% = {' '}
-              <strong>{calculateLEFPercentile(formData.tefP50, formData.susceptibilityP50).toFixed(2)} events/year</strong>
-            </div>
-          </div>
-        )}
-
         {/* Order/Bounds Check */}
         <div className="space-y-2">
           <div className="text-xs text-slate-600 mb-1">Order/Bounds:</div>
@@ -324,39 +331,6 @@ export function LEFStep({ formData, setFormData }: LEFStepProps) {
           ))}
         </div>
       </div>
-
-      {/* Full LEF Calculation */}
-      {allChecksPass && formData.tefP50 > 0 && formData.susceptibilityP50 > 0 && (
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-300">
-          <div className="text-sm text-slate-600 mb-3">Calculated Loss Event Frequency (LEF)</div>
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <div className="text-xs text-slate-500 mb-1">P10 (low)</div>
-              <div className="text-lg text-green-600">
-                {calculateLEFPercentile(formData.tefP10, formData.susceptibilityP10).toFixed(2)}
-              </div>
-              <div className="text-xs text-slate-500">/year</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 mb-1">P50 (median)</div>
-              <div className="text-lg text-blue-600">
-                {calculateLEFPercentile(formData.tefP50, formData.susceptibilityP50).toFixed(2)}
-              </div>
-              <div className="text-xs text-slate-500">/year</div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 mb-1">P90 (high)</div>
-              <div className="text-lg text-red-600">
-                {calculateLEFPercentile(formData.tefP90, formData.susceptibilityP90).toFixed(2)}
-              </div>
-              <div className="text-xs text-slate-500">/year</div>
-            </div>
-          </div>
-          <div className="mt-3 text-xs text-slate-500">
-            LEF = TEF × Susceptibility (calculated for each percentile)
-          </div>
-        </div>
-      )}
 
       {/* IRIS 2025 Industry Benchmarks - UPDATED */}
       <BenchmarkInsightsLEF

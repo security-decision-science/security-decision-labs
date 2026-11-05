@@ -1,6 +1,6 @@
 // src/config/iris2025_benchmarks.ts
 
-import irisJson from '../../shared/iris2025_benchmarks.json';
+import irisJson from '../../fair_risk_engine/data/iris2025_benchmarks.json';
 
 export interface LEFBenchmark {
   probability: number;

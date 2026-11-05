@@ -1,0 +1,277 @@
+{
+  "subject": "fair-risk-engine (Python package) and the fair-simulator app built on it",
+  "checklist": "CRQ Vendor Validation Checklist, 24 checks in 4 sections",
+  "assessed_by": "self-assessment by the author; not independent",
+  "engine_version": "1.1.0",
+  "date": "2026-10-28",
+  "tier": "L2",
+  "checks": [
+    {
+      "id": "1.1",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §2-3"
+      ],
+      "tests": [
+        "tests/test_engine_oracles.py::test_mean",
+        "tests/test_engine_oracles.py::test_quantiles",
+        "tests/test_engine_oracles.py::test_probability_of_no_loss"
+      ],
+      "note": "Input-to-loss chain written out step by step; the simulated annual loss is checked against an exact FFT computation of the same model."
+    },
+    {
+      "id": "1.2",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §2-3",
+        "docs/LIMITATIONS.md"
+      ],
+      "tests": [],
+      "note": "Frequency, severity and aggregation models and their fitting rules are documented, including where a fit only approximates the inputs."
+    },
+    {
+      "id": "1.3",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §7"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_tornado_ranks_set_factors_by_mean_swing",
+        "tests/test_fair_math_guards.py::test_sensitivity_curve_baseline_point_matches_calculate"
+      ],
+      "note": "Tornado ranking and sensitivity curves, both in the package and the app."
+    },
+    {
+      "id": "1.4",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §8",
+        "docs/MODEL_REFERENCE.md §5.4"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_clamps_record_engine_adjustments"
+      ],
+      "note": "Every input is analyst judgment; nothing in the simulation is calibrated from data. Inputs the engine changes or fills in are logged (clamp log)."
+    },
+    {
+      "id": "1.5",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §1"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_ale_by_form_sums_to_mean_on_both_paths"
+      ],
+      "note": "The six FAIR loss forms, each with its own distribution, reported separately."
+    },
+    {
+      "id": "1.6",
+      "result": "partial",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §2",
+        "docs/LIMITATIONS.md §4"
+      ],
+      "tests": [
+        "tests/test_engine_oracles.py::test_secondary_occurs_per_event_with_probability_slef",
+        "tests/test_fair_math_guards.py::test_secondary_losses_drop_out_when_slef_zero"
+      ],
+      "note": "Secondary loss is estimated separately and occurs per event with probability SLEF, but one SLEF covers all secondary forms; it is not decomposed per form."
+    },
+    {
+      "id": "2.1",
+      "result": "na",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §8"
+      ],
+      "tests": [],
+      "note": "No external loss data is used in the simulation. The IRIS 2025 benchmarks shipped with the package are reference values only."
+    },
+    {
+      "id": "2.2",
+      "result": "na",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §8"
+      ],
+      "tests": [],
+      "note": "No calibration data. The reference benchmarks are IRIS 2025."
+    },
+    {
+      "id": "2.3",
+      "result": "na",
+      "evidence": [
+        "docs/LIMITATIONS.md §2"
+      ],
+      "tests": [],
+      "note": "No insurance data is used. The limitation for users who anchor inputs on claims data is stated."
+    },
+    {
+      "id": "2.4",
+      "result": "pass",
+      "evidence": [
+        "docs/LIMITATIONS.md §2"
+      ],
+      "tests": [],
+      "note": "Acknowledged limitation: public loss data is under-reported and the engine does not adjust for it."
+    },
+    {
+      "id": "2.5",
+      "result": "na",
+      "evidence": [
+        "docs/LIMITATIONS.md §1"
+      ],
+      "tests": [],
+      "note": "No telemetry is ingested; stated as out of scope."
+    },
+    {
+      "id": "2.6",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §5.4-5.5"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_2_6_result_reruns_from_its_own_provenance",
+        "tests/test_fair_math_guards.py::test_results_carry_provenance"
+      ],
+      "note": "Every result stores its inputs, seed, engine version and clamp log, and reproduces itself exactly from them."
+    },
+    {
+      "id": "3.1",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §4"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_3_1_same_seed_gives_identical_results",
+        "tests/test_crq_checks.py::test_3_1_different_seeds_differ_only_by_sampling_noise",
+        "tests/test_engine_oracles.py::test_seed_zero_is_deterministic"
+      ],
+      "note": "Seeded runs are bit-identical; unseeded runs differ by Monte Carlo noise, which is reported as a standard error."
+    },
+    {
+      "id": "3.2",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §2-3",
+        "docs/MODEL_REFERENCE.md §7"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_3_2_raising_a_factor_raises_mean_loss",
+        "tests/test_crq_checks.py::test_3_2_scaling_every_loss_form_scales_loss_exactly",
+        "tests/test_engine_oracles.py::test_mean"
+      ],
+      "note": "Documented methodology plus tests for direction (each factor up, loss up) and magnitude (loss forms ×1.2, loss ×1.2 exactly)."
+    },
+    {
+      "id": "3.3",
+      "result": "partial",
+      "evidence": [
+        "CHANGELOG.md",
+        "pyproject.toml"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_3_3_version_is_the_same_everywhere"
+      ],
+      "note": "Versioned in git with a change log, and the version is stored on every result. Partial until releases are tagged and published, so a past version can be installed and re-run."
+    },
+    {
+      "id": "3.4",
+      "result": "pass",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_3_4_changelog_lists_result_changes"
+      ],
+      "note": "Changes that move results are listed separately, with their effect where measured (e.g. the product form's P99 is 29% above the compound model's)."
+    },
+    {
+      "id": "3.5",
+      "result": "fail",
+      "evidence": [],
+      "tests": [],
+      "note": "No independent validation yet. This self-assessment is by the author."
+    },
+    {
+      "id": "3.6",
+      "result": "fail",
+      "evidence": [
+        "docs/LIMITATIONS.md §2",
+        "docs/MODEL_REFERENCE.md §8"
+      ],
+      "tests": [],
+      "note": "No calibration study: the engine's outputs have not been compared with observed breach frequencies or loss data. The engine has no calibrated parameters (every number comes from the inputs), but the check asks for evidence that outputs match reality, and there is none. The FFT oracle checks the math, which is 1.1 and 3.2, not calibration."
+    },
+    {
+      "id": "4.1",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §5.1",
+        "docs/MODEL_REFERENCE.md §5.6"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_4_1_ranges_are_reported_and_ordered",
+        "tests/test_fair_math_guards.py::test_exceedance_curve_matches_percentiles"
+      ],
+      "note": "P10-P99, the loss exceedance curve and the share of years without loss for every scenario."
+    },
+    {
+      "id": "4.2",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §5.2"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_expected_shortfall_is_tail_mean"
+      ],
+      "note": "VaR (P95, P99) and expected shortfall (ES95, ES99)."
+    },
+    {
+      "id": "4.3",
+      "result": "pass",
+      "evidence": [
+        "docs/LIMITATIONS.md"
+      ],
+      "tests": [],
+      "note": "Scope, what the tool does not do, calibration, horizon, rare-scenario and interpretation limits."
+    },
+    {
+      "id": "4.4",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §7"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_sensitivity_default_scales_all_three_percentiles",
+        "tests/test_fair_math_guards.py::test_sensitivity_curve_coupled_factors_and_point_errors"
+      ],
+      "note": "Sensitivity analysis, curves, coupled changes and tornado, in the package, API and app."
+    },
+    {
+      "id": "4.5",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §2.1",
+        "docs/MODEL_REFERENCE.md §3.1",
+        "docs/MODEL_REFERENCE.md §6"
+      ],
+      "tests": [
+        "tests/test_crq_checks.py::test_4_5_compound_and_product_agree_on_the_mean",
+        "tests/test_crq_checks.py::test_4_5_alternative_frequency_models_run",
+        "tests/test_engine_oracles.py::test_product_and_compound_share_the_mean",
+        "tests/test_engine_oracles.py::test_negbin_reduces_to_poisson"
+      ],
+      "note": "Compound vs product aggregation; Poisson, zero-inflated Poisson, negative-binomial and lognormal frequency, with or without a dispersion shock; independent vs correlated portfolio aggregation."
+    },
+    {
+      "id": "4.6",
+      "result": "pass",
+      "evidence": [
+        "docs/MODEL_REFERENCE.md §5.3"
+      ],
+      "tests": [
+        "tests/test_fair_math_guards.py::test_standard_errors_match_spread_across_seeds"
+      ],
+      "note": "Monte Carlo standard errors are reported and explicitly described as precision only: they say nothing about whether the inputs or the model are right."
+    }
+  ]
+}

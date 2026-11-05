@@ -4,27 +4,13 @@ This guide walks through a clean setup of the FAIR Risk Quantification Tool on a
 
 ---
 
-## 1. Clone and Initial Layout
+## 1. Clone & Initial Layout
 
 From your desired workspace directory:
 
 ```bash
-git clone <your-repo-url> fair-simulator
-cd fair-simulator
-```
-
-You should now see a structure roughly like:
-
-```text
-risk_service/
-docs/
-src/
-shared/
-package.json
-vite.config.ts
-tsconfig.json
-start.sh
-...
+git clone https://github.com/security-decision-science/security-decision-labs
+cd security-decision-labs/tools/fair-simulator
 ```
 
 ---
@@ -44,29 +30,22 @@ You should now see `(.venv)` in your shell prompt.
 
 If `python` points to Python 2 on your system, use `python3` instead.
 
-### 2.2. Install Backend Dependencies
+### 2.2. Install the Engine Package
+
+From the project root:
 
 ```bash
-cd risk_service
-pip install -r requirements.txt
-cd ..
+pip install -e ".[api]"
 ```
 
-This installs:
-
-- FastAPI
-- Uvicorn
-- NumPy / SciPy
-- Pydantic v2
-- Other support libraries
+This installs `fair-risk-engine` in development mode with NumPy, SciPy and the API server's dependencies.
 
 ### 2.3. Run the Backend
 
-From `risk_service/`:
+From the project root:
 
 ```bash
-cd risk_service
-python fair_risk_engine.py
+uvicorn risk_service.app:app --host 0.0.0.0 --port 8000
 ```
 
 You should see something like:
@@ -81,10 +60,10 @@ Useful URLs:
 - Docs: `http://localhost:8000/docs`
 - OpenAPI: `http://localhost:8000/openapi.json`
 
-Alternative (more explicit) run command:
+For auto-reload during development:
 
 ```bash
-uvicorn fair_risk_engine:app --reload --host 0.0.0.0 --port 8000
+uvicorn risk_service.app:app --reload --host 0.0.0.0 --port 8000
 ```
 
 > Keep this terminal open while developing; the frontend will talk to this server.
@@ -112,7 +91,7 @@ VITE_API_URL=http://localhost:8000
 ```
 
 - The prefix `VITE_` is required or Vite will ignore the variable.
-- The frontend’s API client (`src/utils/fairApi.ts`) reads `import.meta.env.VITE_API_URL` and falls back to `http://localhost:8000` if it’s missing.
+- The frontend's API client (`src/utils/fairApi.ts`) reads `import.meta.env.VITE_API_URL` and falls back to `http://localhost:8000` if it's missing.
 
 If you change the backend port or host, update this value accordingly.
 
@@ -152,7 +131,7 @@ Expected JSON (shape, not exact values):
 ```json
 {
   "service": "FAIR Risk Quantification API",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "operational"
 }
 ```
@@ -168,10 +147,10 @@ Expected JSON (shape, not exact values):
 - LM (loss magnitude) benchmarks:
 
   ```bash
-  curl "http://localhost:8000/api/benchmarks/lm?industry=Financial%20Services&revenue=%241B%20to%20%2410B"
+  curl "http://localhost:8000/api/benchmarks/lm?industry=Financial%20Services&incident_pattern=Ransomware"
   ```
 
-If the backend is correctly wired, you’ll get structured JSON with separate `industry`, `revenue`, and `overall_baseline` entries.
+If the backend is correctly wired, you'll get structured JSON with separate `industry`, `revenue`, `incident_pattern`, and `overall_baseline` entries.
 
 ### 4.3. Calculation API
 
@@ -208,38 +187,13 @@ In the browser at `http://localhost:5173/`:
    - The pre-seeded scenarios should show stable Monte Carlo results (because the backend simulation uses a fixed seed).
 3. In the scenario wizard:
    - Select **Industry** + **Annual revenue** → IRIS 2025 benchmark hints should appear.
-   - Fill in TEF, susceptibility, and loss ranges → the preview section should show LEF and LM approximations.
+   - Fill in TEF, susceptibility, and loss ranges → the review step shows the engine's simulated LEF, LM and annual loss.
 
 ---
 
-## 5. Configuration Details
+## 5. Backend Port
 
-### 5.1. Environment Variables (Frontend)
-
-- File: `.env` (project root)
-- Variable:
-
-  ```bash
-  VITE_API_URL=http://localhost:8000
-  ```
-
-For production deployments, you might use `.env.production` or your hosting platform’s env management, but the variable key stays the same.
-
-### 5.2. Backend Port/Host
-
-To run the backend on another port (e.g. 8001), update the run command:
-
-```bash
-uvicorn fair_risk_engine:app --reload --host 0.0.0.0 --port 8001
-```
-
-Then update `.env`:
-
-```bash
-VITE_API_URL=http://localhost:8001
-```
-
-Restart the frontend dev server after changing `.env`.
+To run the backend on another port (e.g. 8001), start uvicorn with `--port 8001`, set `VITE_API_URL=http://localhost:8001` in `.env`, and restart the frontend dev server.
 
 ---
 
@@ -265,9 +219,9 @@ This produces a `dist/` folder with static assets you can serve via:
 On the server:
 
 ```bash
-cd risk_service
-pip install gunicorn uvicorn
-gunicorn api:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
+pip install -e ".[api]"
+pip install gunicorn
+gunicorn risk_service.app:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
 ```
 
 You would typically put this behind a reverse proxy (Nginx/Traefik) and configure HTTPS there.
@@ -300,43 +254,13 @@ Deploy the new `dist/` to your static host.
 
 ### 7.2. CORS Errors
 
-The backend includes:
+The backend allows all origins (`allow_origins=["*"]` in `risk_service/app.py`), which is fine locally. For production, narrow it to your frontend's origin.
 
-```python
-from fastapi.middleware.cors import CORSMiddleware
+### 7.3. Vite Not Auto-Opening Browser
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
+Some terminals / environments don't auto-open on `npm start`. This is normal; just open `http://localhost:5173/` manually. You can also add `--open` to the dev script in `package.json` if desired.
 
-For local development this should “just work”. For production, tighten `allow_origins` to your real frontend origin (e.g. `["https://app.yourdomain.com"]`).
-
-### 7.3. TypeScript Errors About `import.meta.env`
-
-Ensure `src/vite-env.d.ts` contains:
-
-```ts
-/// <reference types="vite/client" />
-
-interface ImportMetaEnv {
-  readonly VITE_API_URL?: string;
-}
-
-interface ImportMeta {
-  readonly env: ImportMetaEnv;
-}
-```
-
-### 7.4. Vite Not Auto-Opening Browser
-
-Some terminals / environments don’t auto-open on `npm start`. This is normal; just open `http://localhost:5173/` manually. You can also add `--open` to the dev script in `package.json` if desired.
-
-### 7.5. Port Already in Use
+### 7.4. Port Already in Use
 
 If port 8000 or 5173 is in use:
 
@@ -349,40 +273,6 @@ Then restart the backend.
 
 ---
 
-## 8. Unix Convenience Script (Optional)
+## 8. One Command (Optional)
 
-If you want a single command to start both backend and frontend, you can adapt the existing `start.sh` (in project root) or create one like:
-
-```bash
-#!/usr/bin/env bash
-set -e
-
-# Start risk_service in background
-cd risk_service
-uvicorn fair_risk_engine:app --reload --host 0.0.0.0 --port 8000 &
-BACKEND_PID=$!
-cd ..
-
-# Start frontend (blocking)
-npm start
-
-# When frontend exits, stop risk_service
-kill "$BACKEND_PID"
-```
-
-Make it executable:
-
-```bash
-chmod +x start.sh
-```
-
-Then run:
-
-```bash
-./start.sh
-```
-
-This is purely optional; using two terminals works just as well.
-
----
-
+`./start.sh` creates `.venv` and installs dependencies if they're missing, starts the API (port 8000) and the frontend, and opens the browser.

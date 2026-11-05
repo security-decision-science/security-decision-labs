@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ScenarioCreation } from "@/components/ScenarioCreation";
 import { Dashboard } from "@/components/Dashboard";
 import { BackendStatus } from "@/components/BackendStatus";
+import type { TefModel } from "@/utils/fairApi";
 
 export interface ControlSelection {
   framework: string;
@@ -37,7 +38,16 @@ export interface RiskScenario {
   competitiveAdvantage: number;
   reputation: number;
   slef: number; // Secondary Loss Event Frequency (probability 0-100%)
+  tefModel?: TefModel; // default 'poisson'
+  tefDispersion?: number; // Gamma shape of the rate shock; negbin/lognormal only
+  // Decomposed TEF: contact frequency (events/year) × probability of action (%).
+  // The engine combines the two full ranges; threatEventFrequency is then only the product of medians.
+  tefDecomposition?: {
+    contactFrequency: { p10: number; p50: number; p90: number };
+    probAction: { p10: number; p50: number; p90: number };
+  };
   industry: string;
+  incidentPattern?: string;
   controls: ControlSelection[];
   createdAt: Date;
   
@@ -76,6 +86,7 @@ function App() {
       id: '1',
       name: 'Data Breach — Customer Database',
       description: 'External criminal actor exfiltrates customer PII from the production database using phished credentials to a privileged data-access service.',
+      incidentPattern: 'System Intrusion',
       threatEventFrequency: 2.5,
       susceptibility: 35,
       productivity: 400000,
@@ -158,6 +169,7 @@ function App() {
       id: '2',
       name: 'Ransomware Attack — Critical Systems',
       description: 'Ransomware affiliate encrypts production servers after exploiting an edge VPN appliance and moving laterally; data is exfiltrated for double extortion.',
+      incidentPattern: 'Ransomware',
       threatEventFrequency: 1.5,
       susceptibility: 30,
       productivity: 1200000,
@@ -234,6 +246,88 @@ function App() {
         competitiveAdvantage: { p10: 0, p90: 800000 },
         reputation: { p10: 0, p90: 1500000 },
         slef: { p10: 15, p90: 60 },
+      },
+    },
+    {
+      id: '3',
+      name: 'DDoS — Customer-Facing Services',
+      description: 'Volumetric DDoS attack overwhelms edge infrastructure, taking customer-facing web services and API gateway offline during peak business hours.',
+      threatEventFrequency: 8,
+      susceptibility: 45,
+      productivity: 120000,
+      response: 35000,
+      replacement: 15000,
+      fines: 0,
+      competitiveAdvantage: 80000,
+      reputation: 50000,
+      slef: 15,
+      industry: 'Financial Services',
+      controls: [],
+      createdAt: new Date('2025-03-01'),
+      metadata: {
+        asset: 'Customer-facing web application, API gateway, and CDN edge nodes serving ~200K daily active users; availability SLA of 99.9%.',
+        threatActor: 'Hacktivist collective or competitor-hired booter service; low sophistication, high volume.',
+        attackVector: 'Volumetric UDP/TCP flood via botnet rental; application-layer (L7) HTTP flood as secondary vector',
+        method: 'Sustained multi-vector flood (UDP amplification + HTTP GET/POST) targeting edge IPs; rotates source IPs to evade rate limiting; 30-minute to 4-hour duration per wave.',
+        adverseOutcome: 'Availability loss: customer-facing services unreachable for hours; revenue loss during outage window; SLA breach triggers contractual penalties; reputational impact if outage is publicly visible.',
+      },
+      inputQuality: {
+        tef: {
+          source: 'measured',
+          evidence: 'WAF/CDN logs show 6-12 significant volumetric events per year exceeding baseline thresholds. P10: 4/yr, P50: 8/yr, P90: 15/yr',
+          confidence: 'high',
+        },
+        susceptibility: {
+          source: 'measured',
+          evidence: 'DDoS mitigation in place but not all attacks fully absorbed; ~45% of events cause visible degradation. P10: 25%, P50: 45%, P90: 70%',
+          confidence: 'medium',
+        },
+        productivity: {
+          source: 'measured',
+          evidence: 'Revenue per hour of outage × typical duration (1-4 hours). P10: $40K, P50: $120K, P90: $350K',
+          confidence: 'high',
+        },
+        response: {
+          source: 'benchmarked',
+          evidence: 'On-call escalation + DDoS mitigation provider surge + post-incident review. P10: $10K, P50: $35K, P90: $80K',
+          confidence: 'high',
+        },
+        replacement: {
+          source: 'measured',
+          evidence: 'Infrastructure scaling costs + temporary additional CDN capacity. P10: $5K, P50: $15K, P90: $40K',
+          confidence: 'high',
+        },
+        fines: {
+          source: 'expert_judgment',
+          evidence: 'No regulatory fines for DDoS availability loss in current regime. P10: $0, P50: $0, P90: $0',
+          confidence: 'high',
+        },
+        competitiveAdvantage: {
+          source: 'expert_judgment',
+          evidence: 'Customer churn from repeated outages + lost transactions during downtime. P10: $0, P50: $80K, P90: $250K',
+          confidence: 'low',
+        },
+        reputation: {
+          source: 'expert_judgment',
+          evidence: 'Social media complaints, DownDetector visibility, customer trust erosion. P10: $0, P50: $50K, P90: $200K',
+          confidence: 'low',
+        },
+        slef: {
+          source: 'expert_judgment',
+          evidence: 'Secondary losses rare for pure availability events — no data exfiltration. P10: 5%, P50: 15%, P90: 30%',
+          confidence: 'medium',
+        },
+      },
+      ranges: {
+        tef: { p10: 4, p90: 15 },
+        susceptibility: { p10: 25, p90: 70 },
+        productivity: { p10: 40000, p90: 350000 },
+        response: { p10: 10000, p90: 80000 },
+        replacement: { p10: 5000, p90: 40000 },
+        fines: { p10: 0, p90: 0 },
+        competitiveAdvantage: { p10: 0, p90: 250000 },
+        reputation: { p10: 0, p90: 200000 },
+        slef: { p10: 5, p90: 30 },
       },
     },
   ]);

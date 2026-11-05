@@ -32,31 +32,6 @@ interface LMStepProps {
 }
 
 export function LMStep({ formData, setFormData }: LMStepProps) {
-  const calculatePrimaryLoss = (percentile: 'p10' | 'p50' | 'p90') => {
-    const suffix = percentile === 'p10' ? 'P10' : percentile === 'p50' ? 'P50' : 'P90';
-    return (
-      (formData[`productivity${suffix}` as keyof typeof formData] as number || 0) +
-      (formData[`response${suffix}` as keyof typeof formData] as number || 0) +
-      (formData[`replacement${suffix}` as keyof typeof formData] as number || 0)
-    );
-  };
-
-  const calculateSecondaryLoss = (percentile: 'p10' | 'p50' | 'p90') => {
-    const suffix = percentile === 'p10' ? 'P10' : percentile === 'p50' ? 'P50' : 'P90';
-    return (
-      (formData[`fines${suffix}` as keyof typeof formData] as number || 0) +
-      (formData[`competitiveAdvantage${suffix}` as keyof typeof formData] as number || 0) +
-      (formData[`reputation${suffix}` as keyof typeof formData] as number || 0)
-    );
-  };
-
-  const calculateLossMagnitude = (percentile: 'p10' | 'p50' | 'p90') => {
-    const suffix = percentile === 'p10' ? 'P10' : percentile === 'p50' ? 'P50' : 'P90';
-    const primary = calculatePrimaryLoss(percentile);
-    const secondary = calculateSecondaryLoss(percentile);
-    const slefProb = (formData[`slef${suffix}` as keyof typeof formData] as number || 0) / 100;
-    return primary + (secondary * slefProb);
-  };
 
   const getValidationChecks = () => {
     const checks = [];
@@ -94,7 +69,6 @@ export function LMStep({ formData, setFormData }: LMStepProps) {
   };
 
   const checks = getValidationChecks();
-  const allChecksPass = checks.every(c => c.status === 'pass');
 
   return (
     <div className="space-y-6">
@@ -216,32 +190,6 @@ export function LMStep({ formData, setFormData }: LMStepProps) {
           />
         </div>
 
-        {/* Primary Loss Summary */}
-        {calculatePrimaryLoss('p50') > 0 && (
-          <div className="mt-6 bg-white border border-blue-200 rounded-lg p-4">
-            <div className="text-sm text-slate-600 mb-3">Primary Loss Subtotal</div>
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P10 (low)</div>
-                <div className="text-base text-green-600">
-                  {formData.currency} {calculatePrimaryLoss('p10').toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P50 (median)</div>
-                <div className="text-base text-blue-600">
-                  {formData.currency} {calculatePrimaryLoss('p50').toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P90 (high)</div>
-                <div className="text-base text-red-600">
-                  {formData.currency} {calculatePrimaryLoss('p90').toLocaleString()}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Secondary Loss Forms */}
@@ -349,35 +297,6 @@ export function LMStep({ formData, setFormData }: LMStepProps) {
           />
         </div>
 
-        {/* Secondary Loss Summary */}
-        {calculateSecondaryLoss('p50') > 0 && formData.slefP50 > 0 && (
-          <div className="mt-6 bg-white border border-purple-200 rounded-lg p-4">
-            <div className="text-sm text-slate-600 mb-3">Secondary Loss Subtotal (before SLEF adjustment)</div>
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P10 (low)</div>
-                <div className="text-base text-green-600">
-                  {formData.currency} {calculateSecondaryLoss('p10').toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P50 (median)</div>
-                <div className="text-base text-blue-600">
-                  {formData.currency} {calculateSecondaryLoss('p50').toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 mb-1">P90 (high)</div>
-                <div className="text-base text-red-600">
-                  {formData.currency} {calculateSecondaryLoss('p90').toLocaleString()}
-                </div>
-              </div>
-            </div>
-            <div className="mt-3 text-xs text-slate-500">
-              These values will be multiplied by SLEF ({formData.slefP10}%/{formData.slefP50}%/{formData.slefP90}%) in LM calculation
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Validation Checks */}
@@ -402,59 +321,6 @@ export function LMStep({ formData, setFormData }: LMStepProps) {
           ))}
         </div>
       </div>
-
-      {/* Loss Magnitude Calculation */}
-      {allChecksPass && calculateLossMagnitude('p50') > 0 && (
-        <div className="bg-gradient-to-br from-blue-50 to-purple-50 rounded-lg p-6 border-2 border-blue-300">
-          <div className="text-base text-slate-900 mb-4">
-            <strong>Loss Magnitude (LM) per Event</strong>
-          </div>
-
-          <div className="bg-white rounded-lg p-4 mb-4">
-            <div className="text-sm text-slate-600 mb-3">LM Calculation Formula:</div>
-            <div className="text-xs font-mono text-slate-700 bg-slate-50 p-3 rounded border border-slate-200">
-              LM = Σ Primary + (SLEF × Σ Secondary)
-            </div>
-            <div className="text-xs text-slate-500 mt-2">
-              This calculates the expected loss per event, combining direct costs with probability-weighted external reactions.
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4">
-            <div className="bg-white rounded-lg p-4 border-2 border-green-300">
-              <div className="text-xs text-slate-500 mb-2">P10 (optimistic)</div>
-              <div className="text-xl text-green-600">
-                {formData.currency} {calculateLossMagnitude('p10').toLocaleString()}
-              </div>
-              <div className="text-xs text-slate-500 mt-2">
-                {calculatePrimaryLoss('p10').toLocaleString()} + ({calculateSecondaryLoss('p10').toLocaleString()} × {formData.slefP10}%)
-              </div>
-            </div>
-            <div className="bg-white rounded-lg p-4 border-2 border-blue-400">
-              <div className="text-xs text-slate-500 mb-2">P50 (median)</div>
-              <div className="text-xl text-blue-600">
-                {formData.currency} {calculateLossMagnitude('p50').toLocaleString()}
-              </div>
-              <div className="text-xs text-slate-500 mt-2">
-                {calculatePrimaryLoss('p50').toLocaleString()} + ({calculateSecondaryLoss('p50').toLocaleString()} × {formData.slefP50}%)
-              </div>
-            </div>
-            <div className="bg-white rounded-lg p-4 border-2 border-red-300">
-              <div className="text-xs text-slate-500 mb-2">P90 (pessimistic)</div>
-              <div className="text-xl text-red-600">
-                {formData.currency} {calculateLossMagnitude('p90').toLocaleString()}
-              </div>
-              <div className="text-xs text-slate-500 mt-2">
-                {calculatePrimaryLoss('p90').toLocaleString()} + ({calculateSecondaryLoss('p90').toLocaleString()} × {formData.slefP90}%)
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 text-xs text-slate-500 text-center">
-            This Loss Magnitude distribution will be combined with LEF to calculate Annual Loss Exposure (ALE)
-          </div>
-        </div>
-      )}
 
       {/* Industry Benchmarks from Backend */}
       <BenchmarkInsightsLM

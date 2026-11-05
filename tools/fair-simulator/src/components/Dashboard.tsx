@@ -3,6 +3,7 @@ import { RiskScenario } from '../App.tsx';
 import { ScenarioList } from './ScenarioList.tsx';
 import { ScenarioDetail } from './ScenarioDetail.tsx';
 import { AggregatedMetrics } from './AggregatedMetrics.tsx';
+import { PortfolioAggregation } from './PortfolioAggregation.tsx';
 import { ScenarioCard } from './ScenarioCard.tsx';
 import { fairApi } from '@/utils/fairApi.ts';
 import { scenarioToCalculationRequest, calculateClientSide } from '@/hooks/useFairCalculation.ts';
@@ -25,8 +26,9 @@ export function Dashboard({ scenarios, onUpdateScenario, onDeleteScenario }: Das
   const [calculations, setCalculations] = useState<Record<string, ScenarioCalculations>>({});
   const [portfolioMetrics, setPortfolioMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [engineOffline, setEngineOffline] = useState(false);
 
-  // Calculate metrics (try risk_service first, silently fall back to client-side)
+  // Calculate metrics (risk_service first; if it is unavailable, show point estimates and say so)
   useEffect(() => {
     async function calculateMetrics() {
       setLoading(true);
@@ -51,9 +53,10 @@ export function Dashboard({ scenarios, onUpdateScenario, onDeleteScenario }: Das
           };
         });
         setCalculations(calc);
+        setEngineOffline(false);
       } catch (err) {
-        // Silently fall back to client-side calculations
-        console.log('Using client-side calculations (risk_service unavailable)');
+        console.log('Using client-side point estimates (risk_service unavailable)');
+        setEngineOffline(true);
         calculateClientSideMetrics();
       }
 
@@ -130,6 +133,13 @@ export function Dashboard({ scenarios, onUpdateScenario, onDeleteScenario }: Das
 
   return (
     <div className="space-y-6">
+      {engineOffline && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-900">
+          Simulation engine unavailable. Figures below are point estimates at the median inputs
+          (TEF × susceptibility × loss), not simulation results, and carry no uncertainty ranges.
+        </div>
+      )}
+
       {/* Top Metrics */}
       {portfolioMetrics && (
         <AggregatedMetrics 
@@ -138,8 +148,11 @@ export function Dashboard({ scenarios, onUpdateScenario, onDeleteScenario }: Das
         />
       )}
 
+      {/* Portfolio Aggregation — independent vs. correlated */}
+      <PortfolioAggregation scenarios={scenarios} />
+
       {/* Scenario Risk Exposure with Industry Benchmarks */}
-      <ScenarioList scenarios={scenarios} onSelectScenario={setSelectedScenario} />
+      <ScenarioList scenarios={scenarios} calculations={calculations} onSelectScenario={setSelectedScenario} />
 
       {/* Individual Scenarios */}
       <div>

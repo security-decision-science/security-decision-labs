@@ -1,71 +1,33 @@
-import { RiskScenario } from '../App.tsx';
 import { TrendingUp, Info } from 'lucide-react';
 import { useState } from 'react';
 
 interface DriverChartProps {
-  scenario: RiskScenario;
+  /** Each loss form's share of mean annual loss, from the engine (sums to `ale`) */
+  aleByForm: Record<string, number> | null;
+  /** Mean annual loss from the engine */
   ale: number;
 }
 
-export function DriverChart({ scenario, ale }: DriverChartProps) {
-  const calculatePrimaryLoss = () => 
-    scenario.productivity + scenario.response + scenario.replacement;
-  
-  const calculateSecondaryLoss = () => 
-    scenario.fines + scenario.competitiveAdvantage + scenario.reputation;
+const FORMS: { key: string; name: string; type: 'primary' | 'secondary' }[] = [
+  { key: 'productivity', name: 'Productivity Loss', type: 'primary' },
+  { key: 'response', name: 'Response Costs', type: 'primary' },
+  { key: 'replacement', name: 'Replacement Costs', type: 'primary' },
+  { key: 'fines', name: 'Fines & Judgments', type: 'secondary' },
+  { key: 'competitive_advantage', name: 'Competitive Advantage', type: 'secondary' },
+  { key: 'reputation', name: 'Reputation Damage', type: 'secondary' },
+];
 
-  // @ts-ignore
-    const lef = scenario.threatEventFrequency * (scenario.susceptibility / 100);
-  const primaryLoss = calculatePrimaryLoss();
-  const secondaryLoss = calculateSecondaryLoss();
-  const slefProbability = scenario.slef / 100;
-  const expectedSecondaryLoss = secondaryLoss * slefProbability;
-  const totalLM = primaryLoss + expectedSecondaryLoss;
+export function DriverChart({ aleByForm, ale }: DriverChartProps) {
+  const [showInfo, setShowInfo] = useState(false);
 
-  // Calculate contribution to ALE
-  const drivers = [
-    { 
-      name: 'Productivity Loss', 
-      value: scenario.productivity,
-      contribution: (scenario.productivity / totalLM) * ale,
-      type: 'primary' as const
-    },
-    { 
-      name: 'Response Costs', 
-      value: scenario.response,
-      contribution: (scenario.response / totalLM) * ale,
-      type: 'primary' as const
-    },
-    { 
-      name: 'Replacement Costs', 
-      value: scenario.replacement,
-      contribution: (scenario.replacement / totalLM) * ale,
-      type: 'primary' as const
-    },
-    { 
-      name: 'Fines & Judgments', 
-      value: scenario.fines * slefProbability,
-      contribution: (scenario.fines * slefProbability / totalLM) * ale,
-      type: 'secondary' as const
-    },
-    { 
-      name: 'Competitive Advantage', 
-      value: scenario.competitiveAdvantage * slefProbability,
-      contribution: (scenario.competitiveAdvantage * slefProbability / totalLM) * ale,
-      type: 'secondary' as const
-    },
-    { 
-      name: 'Reputation Damage', 
-      value: scenario.reputation * slefProbability,
-      contribution: (scenario.reputation * slefProbability / totalLM) * ale,
-      type: 'secondary' as const
-    },
-  ].filter(d => d.contribution > 0)
+  const drivers = FORMS
+    .map(f => ({ ...f, contribution: aleByForm?.[f.key] ?? 0 }))
+    .filter(d => d.contribution > 0)
     .sort((a, b) => b.contribution - a.contribution);
 
-  const maxContribution = Math.max(...drivers.map(d => d.contribution));
-
-  const [showInfo, setShowInfo] = useState(false);
+  const maxContribution = Math.max(1, ...drivers.map(d => d.contribution));
+  const sumOf = (type: 'primary' | 'secondary') =>
+    drivers.filter(d => d.type === type).reduce((sum, d) => sum + d.contribution, 0);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6">
@@ -74,14 +36,14 @@ export function DriverChart({ scenario, ale }: DriverChartProps) {
           <TrendingUp className="w-5 h-5 text-slate-600" />
           <div>
             <h3 className="text-slate-900">What Drives the Risk?</h3>
-            <p className="text-sm text-slate-500">Contribution to Annual Loss Exposure (ALE)</p>
+            <p className="text-sm text-slate-500">Contribution to mean annual loss</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <span className="px-2 py-1 bg-slate-100 text-slate-600 text-xs rounded">
-            Method: ALE share at baseline (expected-value decomposition)
+            Method: simulated loss by form (expected-value decomposition)
           </span>
-          <button 
+          <button
             onClick={() => setShowInfo(!showInfo)}
             className="p-1 hover:bg-slate-100 rounded"
             title="Show method details"
@@ -94,69 +56,75 @@ export function DriverChart({ scenario, ale }: DriverChartProps) {
       {showInfo && (
         <div className="mb-4 p-3 bg-slate-50 rounded-lg text-sm text-slate-600 border border-slate-200">
           <p className="mb-2">
-            <strong>Method:</strong> Each bar = LEF × expected form amount ÷ total ALE at baseline.
+            <strong>Method:</strong> each bar is the mean, over simulated years, of the loss that form
+            caused that year (secondary forms only on loss events where the secondary loss event occurred).
+            The bars add up to the mean annual loss.
           </p>
           <p>
-            This shows expected-value decomposition at the point estimate. 
-            One-at-a-time sensitivity is not shown here (see Sensitivity Analysis).
+            This splits the average. It does not say which input the result is most sensitive to
+            (see Sensitivity Analysis), and a form with a heavy tail can matter more for bad years than its share suggests.
           </p>
         </div>
       )}
 
-      <div className="space-y-4">
-        {drivers.map((driver, idx) => {
-          const percentage = (driver.contribution / ale) * 100;
-          const barWidth = (driver.contribution / maxContribution) * 100;
+      {!aleByForm ? (
+        <p className="text-sm text-slate-500">Waiting for simulation results…</p>
+      ) : (
+        <div className="space-y-4">
+          {drivers.map((driver) => {
+            const percentage = ale > 0 ? (driver.contribution / ale) * 100 : 0;
+            const barWidth = (driver.contribution / maxContribution) * 100;
 
-          return (
-            <div key={idx}>
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-slate-700">{driver.name}</span>
-                  <span 
-                    className="px-1.5 py-0.5 text-xs rounded text-white"
-                    style={{ backgroundColor: driver.type === 'primary' ? '#0EABA9' : '#5944C6' }}
+            return (
+              <div key={driver.key}>
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-slate-700">{driver.name}</span>
+                    <span
+                      className="px-1.5 py-0.5 text-xs rounded text-white"
+                      style={{ backgroundColor: driver.type === 'primary' ? '#0EABA9' : '#5944C6' }}
+                    >
+                      {driver.type === 'primary' ? 'Primary' : 'Secondary'}
+                    </span>
+                  </div>
+                  <div className="text-sm text-slate-900 font-mono">
+                    ${(driver.contribution / 1000).toFixed(0)}K ({percentage.toFixed(1)}%)
+                  </div>
+                </div>
+                <div className="h-8 bg-slate-100 rounded-lg overflow-hidden">
+                  <div
+                    className="h-full flex items-center justify-end px-3 text-xs transition-all"
+                    style={{
+                      width: `${barWidth}%`,
+                      background: driver.type === 'primary'
+                        ? 'linear-gradient(to right, #0EABA980, #0EABA9B3)'
+                        : 'linear-gradient(to right, #5944C680, #5944C6B3)',
+                      color: driver.type === 'primary' ? '#0F766E' : '#5B21B6'
+                    }}
                   >
-                    {driver.type === 'primary' ? 'Primary' : 'Secondary'}
-                  </span>
-                </div>
-                <div className="text-sm text-slate-900 font-mono">
-                  ${(driver.contribution / 1000).toFixed(0)}K ({percentage.toFixed(1)}%)
+                    {barWidth > 20 && `${percentage.toFixed(0)}%`}
+                  </div>
                 </div>
               </div>
-              <div className="h-8 bg-slate-100 rounded-lg overflow-hidden">
-                <div 
-                  className="h-full flex items-center justify-end px-3 text-xs transition-all"
-                  style={{ 
-                    width: `${barWidth}%`,
-                    background: driver.type === 'primary' 
-                      ? 'linear-gradient(to right, #0EABA980, #0EABA9B3)' 
-                      : 'linear-gradient(to right, #5944C680, #5944C6B3)',
-                    color: driver.type === 'primary' ? '#0F766E' : '#5B21B6'
-                  }}
-                >
-                  {barWidth > 20 && `${percentage.toFixed(0)}%`}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
-      <div className="mt-6 pt-4 border-t border-slate-200">
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div>
-            <div className="text-slate-500 mb-1">Primary Loss</div>
-            <div className="text-slate-900">${(primaryLoss / 1000).toFixed(0)}K (evaluated every event; may be $0)</div>
-          </div>
-          <div>
-            <div className="text-slate-500 mb-1">Secondary Loss</div>
-            <div className="text-slate-900">
-              ${(secondaryLoss / 1000).toFixed(0)}K × {(slefProbability * 100).toFixed(0)}% = ${(expectedSecondaryLoss / 1000).toFixed(0)}K
+      {aleByForm && (
+        <div className="mt-6 pt-4 border-t border-slate-200">
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <div className="text-slate-500 mb-1">Primary loss</div>
+              <div className="text-slate-900">${(sumOf('primary') / 1000).toFixed(0)}K per year on average</div>
+            </div>
+            <div>
+              <div className="text-slate-500 mb-1">Secondary loss</div>
+              <div className="text-slate-900">${(sumOf('secondary') / 1000).toFixed(0)}K per year on average (only when it occurs)</div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

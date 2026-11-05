@@ -2,4 +2,15 @@
 /node_modules
 __pycache__/
 *.pyc
+*.egg-info/
+dist/
+build/
 .DS_Store
+.env
+package-lock.json
+.idea/
+.backup_*/
+.pytest_cache/
+
+# Generated at release (python validation/make_report.py); attached to the GitHub release
+validation/REPORT.md

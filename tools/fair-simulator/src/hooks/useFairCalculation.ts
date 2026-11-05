@@ -13,132 +13,91 @@ interface CalculationState {
   result: FAIRCalculationResponse | null;
 }
 
+type RangeKey = keyof NonNullable<RiskScenario['ranges']>;
+
+/**
+ * Spread used when a scenario has no P10/P90 range for a factor:
+ * P10 = P50 × low, P90 = P50 × high (percent factors capped at 100).
+ * These are defaults, not estimates; `defaultedFactors` lists where they apply.
+ */
+export const DEFAULT_SPREADS: Record<RangeKey, { low: number; high: number }> = {
+  tef: { low: 0.5, high: 2 },
+  susceptibility: { low: 0.7, high: 1.3 },
+  productivity: { low: 0.6, high: 2.5 },
+  response: { low: 0.6, high: 2.5 },
+  replacement: { low: 0.6, high: 2.5 },
+  fines: { low: 0.4, high: 4 },
+  competitiveAdvantage: { low: 0.4, high: 4 },
+  reputation: { low: 0.4, high: 4 },
+  slef: { low: 0.7, high: 1.3 },
+};
+
+const PERCENT_KEYS: RangeKey[] = ['susceptibility', 'slef'];
+
+const POINT_VALUE: Record<RangeKey, (s: Partial<RiskScenario>) => number | undefined> = {
+  tef: s => s.threatEventFrequency,
+  susceptibility: s => s.susceptibility,
+  productivity: s => s.productivity,
+  response: s => s.response,
+  replacement: s => s.replacement,
+  fines: s => s.fines,
+  competitiveAdvantage: s => s.competitiveAdvantage,
+  reputation: s => s.reputation,
+  slef: s => s.slef,
+};
+
+/**
+ * P10/P50/P90 for one factor: P50 is the scenario's point value; P10/P90
+ * come from `scenario.ranges` when set, otherwise from DEFAULT_SPREADS.
+ */
+function percentiles(scenario: Partial<RiskScenario>, key: RangeKey) {
+  const p50 = POINT_VALUE[key](scenario) ?? 0;
+  const range = scenario.ranges?.[key];
+  if (range) {
+    return { p10: range.p10, p50, p90: range.p90 };
+  }
+  const { low, high } = DEFAULT_SPREADS[key];
+  const p90 = p50 * high;
+  return { p10: p50 * low, p50, p90: PERCENT_KEYS.includes(key) ? Math.min(100, p90) : p90 };
+}
+
+/** Factors that are set but have no P10/P90 range, so the default spread is used. */
+export function defaultedFactors(scenario: Partial<RiskScenario>): RangeKey[] {
+  return (Object.keys(POINT_VALUE) as RangeKey[]).filter(
+    key => (POINT_VALUE[key](scenario) ?? 0) > 0 && !scenario.ranges?.[key],
+  );
+}
+
 /**
  * Convert RiskScenario to FAIRCalculationRequest
  */
-export function scenarioToCalculationRequest(scenario: Partial<RiskScenario>, useRanges: boolean = false): FAIRCalculationRequest {
-  // If using range-based data (P10/P50/P90)
-  if (useRanges) {
-    return {
-      tef: {
-        percentiles: {
-          p10: (scenario as any).tefP10 || scenario.threatEventFrequency! * 0.5,
-          p50: (scenario as any).tefP50 || scenario.threatEventFrequency!,
-          p90: (scenario as any).tefP90 || scenario.threatEventFrequency! * 2,
-        },
-        model: (scenario as any).tefModel || 'poisson',
-        decompose: (scenario as any).tefDecompose || false,
-        zero_inflation: (scenario as any).zeroInflation || false,
-        p_zero: (scenario as any).pZero || 0,
-      },
-      susceptibility: {
-        percentiles: {
-          p10: (scenario as any).susceptibilityP10 || scenario.susceptibility! * 0.5,
-          p50: (scenario as any).susceptibilityP50 || scenario.susceptibility!,
-          p90: (scenario as any).susceptibilityP90 || Math.min(100, scenario.susceptibility! * 1.5),
-        },
-      },
-      loss_forms: {
-        productivity: scenario.productivity ? {
-          p10: (scenario as any).productivityP10 || scenario.productivity * 0.5,
-          p50: (scenario as any).productivityP50 || scenario.productivity,
-          p90: (scenario as any).productivityP90 || scenario.productivity * 2,
-        } : undefined,
-        response: scenario.response ? {
-          p10: (scenario as any).responseP10 || scenario.response * 0.5,
-          p50: (scenario as any).responseP50 || scenario.response,
-          p90: (scenario as any).responseP90 || scenario.response * 2,
-        } : undefined,
-        replacement: scenario.replacement ? {
-          p10: (scenario as any).replacementP10 || scenario.replacement * 0.5,
-          p50: (scenario as any).replacementP50 || scenario.replacement,
-          p90: (scenario as any).replacementP90 || scenario.replacement * 2,
-        } : undefined,
-        fines: scenario.fines ? {
-          p10: (scenario as any).finesP10 || scenario.fines * 0.5,
-          p50: (scenario as any).finesP50 || scenario.fines,
-          p90: (scenario as any).finesP90 || scenario.fines * 3,
-        } : undefined,
-        competitive_advantage: scenario.competitiveAdvantage ? {
-          p10: (scenario as any).competitiveAdvantageP10 || scenario.competitiveAdvantage * 0.5,
-          p50: (scenario as any).competitiveAdvantageP50 || scenario.competitiveAdvantage,
-          p90: (scenario as any).competitiveAdvantageP90 || scenario.competitiveAdvantage * 3,
-        } : undefined,
-        reputation: scenario.reputation ? {
-          p10: (scenario as any).reputationP10 || scenario.reputation * 0.5,
-          p50: (scenario as any).reputationP50 || scenario.reputation,
-          p90: (scenario as any).reputationP90 || scenario.reputation * 3,
-        } : undefined,
-      },
-      slef: scenario.slef ? {
-        percentiles: {
-          p10: (scenario as any).slefP10 || scenario.slef * 0.5,
-          p50: (scenario as any).slefP50 || scenario.slef,
-          p90: (scenario as any).slefP90 || Math.min(100, scenario.slef * 1.5),
-        },
-      } : undefined,
-      time_horizon_years: 1.0,
-      currency: 'USD',
-      n_simulations: 100000,
-    };
-  }
-
-  // Fallback: create ranges from point estimates (for backward compatibility)
+export function scenarioToCalculationRequest(scenario: Partial<RiskScenario>): FAIRCalculationRequest {
+  const lossForm = (key: RangeKey) => ((POINT_VALUE[key](scenario) ?? 0) > 0 ? percentiles(scenario, key) : undefined);
+  const model = scenario.tefModel ?? 'poisson';
+  const decomposition = scenario.tefDecomposition;
   return {
     tef: {
-      percentiles: {
-        p10: scenario.threatEventFrequency! * 0.5,
-        p50: scenario.threatEventFrequency!,
-        p90: scenario.threatEventFrequency! * 2,
-      },
-      model: 'poisson',
+      percentiles: percentiles(scenario, 'tef'),
+      model,
+      dispersion: model !== 'poisson' && scenario.tefDispersion ? scenario.tefDispersion : undefined,
+      ...(decomposition && {
+        decompose: true,
+        contact_frequency: decomposition.contactFrequency,
+        prob_action: decomposition.probAction,
+      }),
     },
     susceptibility: {
-      percentiles: {
-        p10: scenario.susceptibility! * 0.7,
-        p50: scenario.susceptibility!,
-        p90: Math.min(100, scenario.susceptibility! * 1.3),
-      },
+      percentiles: percentiles(scenario, 'susceptibility'),
     },
     loss_forms: {
-      productivity: scenario.productivity ? {
-        p10: scenario.productivity * 0.6,
-        p50: scenario.productivity,
-        p90: scenario.productivity * 2.5,
-      } : undefined,
-      response: scenario.response ? {
-        p10: scenario.response * 0.6,
-        p50: scenario.response,
-        p90: scenario.response * 2.5,
-      } : undefined,
-      replacement: scenario.replacement ? {
-        p10: scenario.replacement * 0.6,
-        p50: scenario.replacement,
-        p90: scenario.replacement * 2.5,
-      } : undefined,
-      fines: scenario.fines ? {
-        p10: scenario.fines * 0.4,
-        p50: scenario.fines,
-        p90: scenario.fines * 4,
-      } : undefined,
-      competitive_advantage: scenario.competitiveAdvantage ? {
-        p10: scenario.competitiveAdvantage * 0.4,
-        p50: scenario.competitiveAdvantage,
-        p90: scenario.competitiveAdvantage * 4,
-      } : undefined,
-      reputation: scenario.reputation ? {
-        p10: scenario.reputation * 0.4,
-        p50: scenario.reputation,
-        p90: scenario.reputation * 4,
-      } : undefined,
+      productivity: lossForm('productivity'),
+      response: lossForm('response'),
+      replacement: lossForm('replacement'),
+      fines: lossForm('fines'),
+      competitive_advantage: lossForm('competitiveAdvantage'),
+      reputation: lossForm('reputation'),
     },
-    slef: scenario.slef ? {
-      percentiles: {
-        p10: scenario.slef * 0.7,
-        p50: scenario.slef,
-        p90: Math.min(100, scenario.slef * 1.3),
-      },
-    } : undefined,
+    slef: scenario.slef ? { percentiles: percentiles(scenario, 'slef') } : undefined,
     time_horizon_years: 1.0,
     currency: 'USD',
     n_simulations: 100000,
@@ -155,11 +114,11 @@ export function useFairCalculation() {
     result: null,
   });
 
-  const calculate = useCallback(async (scenario: Partial<RiskScenario>, useRanges: boolean = false) => {
+  const calculate = useCallback(async (scenario: Partial<RiskScenario>) => {
     setState({ loading: true, error: null, result: null });
 
     try {
-      const request = scenarioToCalculationRequest(scenario, useRanges);
+      const request = scenarioToCalculationRequest(scenario);
       const result = await fairApi.calculate(request);
       
       setState({ loading: false, error: null, result });
@@ -185,7 +144,9 @@ export function useFairCalculation() {
 }
 
 /**
- * Client-side fallback calculations (when risk_service is unavailable)
+ * Offline fallback when risk_service is unavailable: the annual loss at the
+ * median inputs, TEF × susceptibility × (primary + SLEF × secondary).
+ * A point estimate, not a simulation, so no percentiles are returned.
  */
 export function calculateClientSide(scenario: RiskScenario) {
   const lef = scenario.threatEventFrequency * (scenario.susceptibility / 100);
@@ -196,15 +157,5 @@ export function calculateClientSide(scenario: RiskScenario) {
   
   const ale = lef * slee;
 
-  return {
-    lef,
-    slee,
-    ale,
-    // Approximate percentiles (client-side doesn't have Monte Carlo)
-    ale_p10: ale * 0.3,
-    ale_p50: ale,
-    ale_p90: ale * 2.5,
-    ale_p95: ale * 3.5,
-    ale_p99: ale * 5.0,
-  };
+  return { lef, slee, ale };
 }

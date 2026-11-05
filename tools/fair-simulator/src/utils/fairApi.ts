@@ -33,11 +33,16 @@ export interface ScenarioBenchmark {
   factors: Record<string, BenchmarkData>;
 }
 
+/** Threat event frequency model (see docs/MODEL_REFERENCE.md §3.1) */
+export type TefModel = 'poisson' | 'negbin' | 'lognormal';
+
 export interface FAIRCalculationRequest {
   scenario_id?: string;
   tef: {
     percentiles: PercentileData;
-    model: 'poisson' | 'lognormal';
+    model: TefModel;
+    /** Gamma shape of the year-to-year rate shock (tef-estimator's annual_shape); negbin/lognormal only */
+    dispersion?: number;
     decompose?: boolean;
     contact_frequency?: PercentileData;
     prob_action?: PercentileData;
@@ -72,6 +77,11 @@ export interface FAIRCalculationResponse {
     p90: number;
     p95: number;
     p99: number;
+    es95: number;
+    es99: number;
+    mean_se: number;
+    es95_se: number;
+    es99_se: number;
   };
   lef: {
     mean: number;
@@ -97,23 +107,78 @@ export interface FAIRCalculationResponse {
     n_simulations: number;
     time_horizon_years: number;
     currency: string;
+    random_state?: number | null;
+    engine_version?: string;
+    /** Frequency parameters used, for a negative binomial or a dispersion shock; empty otherwise */
+    tef_fit?: { model?: TefModel; mean?: number; shape?: number; shape_source?: 'given' | 'fitted' };
   };
+  /** Each loss form's share of mean annual loss; sums to ale.mean */
+  ale_by_form: Record<string, number>;
+  /** Share of simulated years with no loss */
+  p_no_loss: number;
+  /** Loss exceedance curve: annual loss exceeded with each probability */
+  lec: { exceedance_pct: number; loss: number }[];
 }
+
+export type SensitivityMode = 'scale_all' | 'single';
 
 export interface SensitivityAnalysisRequest {
   scenario: FAIRCalculationRequest;
   factor: string;
   variation_pct?: number;
+  mode?: SensitivityMode;
+  metric?: 'mean' | 'p50';
 }
 
 export interface SensitivityAnalysisResponse {
   factor: string;
+  mode: SensitivityMode;
+  metric: 'mean' | 'p50';
+  varied_fields: string[];
   baseline_ale: number;
   ale_down: number;
   ale_up: number;
-  elasticity_down: number;
-  elasticity_up: number;
-  average_elasticity: number;
+  elasticity_down: number | null;
+  elasticity_up: number | null;
+  average_elasticity: number | null;
+}
+
+export interface SensitivityCurveRequest {
+  scenario: FAIRCalculationRequest;
+  factors: string[];
+  scales: number[];
+  mode?: SensitivityMode;
+}
+
+export interface SensitivityCurvePoint {
+  scale_pct: number;
+  mean?: number;
+  p10?: number;
+  p50?: number;
+  p90?: number;
+  p95?: number;
+  es95?: number;
+  error?: string;
+}
+
+export interface SensitivityCurveResponse {
+  factors: string[];
+  mode: SensitivityMode;
+  points: SensitivityCurvePoint[];
+}
+
+export interface TornadoRow {
+  factor: string;
+  mean_low?: number;
+  mean_high?: number;
+  swing?: number;
+  error?: string;
+}
+
+export interface TornadoResponse {
+  baseline_mean: number;
+  variation_pct: number;
+  factors: TornadoRow[];
 }
 
 export interface PortfolioMetricsResponse {
@@ -226,6 +291,37 @@ class FAIRApiClient {
     }
 
     return response.json();
+  }
+
+  private async post<T>(path: string, body: unknown, failure: string): Promise<T> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || failure);
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Annual-loss statistics with the given factors scaled to each % of baseline
+   */
+  async sensitivityCurve(request: SensitivityCurveRequest): Promise<SensitivityCurveResponse> {
+    return this.post('/sensitivity/curve', request, 'Sensitivity curve failed');
+  }
+
+  /**
+   * One-at-a-time swing in mean annual loss for every factor (±variation_pct)
+   */
+  async sensitivityTornado(scenario: FAIRCalculationRequest, variationPct = 20): Promise<TornadoResponse> {
+    return this.post('/sensitivity/tornado', { scenario, variation_pct: variationPct }, 'Sensitivity tornado failed');
   }
 
   /**
@@ -381,6 +477,48 @@ class FAIRApiClient {
       return null;
     }
   }
+
+  /**
+   * Aggregate scenarios (independent or correlated)
+   */
+  async aggregate(
+    scenarios: Record<string, FAIRCalculationRequest>,
+    correlation: number = 0,
+    n_simulations: number = 100000
+  ): Promise<AggregationResponse> {
+    const response = await fetch(`${this.baseUrl}/aggregate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scenarios, correlation, n_simulations }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Aggregation failed');
+    }
+
+    return response.json();
+  }
+}
+
+export interface AggregationResponse {
+  total_ale: {
+    mean: number;
+    p10: number;
+    p50: number;
+    p90: number;
+    p95: number;
+    p99: number;
+  };
+  scenario_contributions: Record<string, number>;
+  scenario_p90s: Record<string, number>;
+  sum_of_individual_p90s: number;
+  top_scenarios: Array<{
+    scenario_id: string;
+    ale_p50: number;
+    pct_of_total: number;
+  }>;
+  assumed_correlation: number;
 }
 
 // Export singleton instance

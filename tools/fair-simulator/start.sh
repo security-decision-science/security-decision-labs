@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # FAIR Risk Quantification Tool - Quick Start Script
-# Starts risk_service (FastAPI) + frontend (Vite)
+# Starts API server (FastAPI) + frontend (Vite)
 
 set -e
 
@@ -18,15 +18,14 @@ fi
 
 # --- BACKEND DEPENDENCIES --------------------------------------------------
 
-if [ ! -d "backend/.venv" ]; then
-  echo "Creating backend virtual environment and installing dependencies..."
-  cd risk_service
+if [ ! -d ".venv" ]; then
+  echo "Creating virtual environment and installing dependencies..."
   python3 -m venv .venv
   # shellcheck disable=SC1091
   source .venv/bin/activate
-  pip install -r requirements.txt
+  pip install -e .
+  pip install -r risk_service/requirements.txt
   deactivate
-  cd ..
   echo ""
 fi
 
@@ -41,28 +40,22 @@ echo ""
 
 # --- START BACKEND ---------------------------------------------------------
 
-cd risk_service
 # shellcheck disable=SC1091
 source .venv/bin/activate
 
-# Option 1: use fair_risk_engine.py
-python fair_risk_engine.py &
+uvicorn risk_service.app:app --host 0.0.0.0 --port 8000 &
 BACKEND_PID=$!
 
-cd ..
-
-# Give risk_service a moment to start
+# Give API server a moment to start
 sleep 2
 
 # --- START FRONTEND --------------------------------------------------------
 
-# Vite dev server (npm start -> vite)
 npm start &
 FRONTEND_PID=$!
 
 # --- OPTIONAL: OPEN BROWSER ------------------------------------------------
 
-# Try to open browser automatically if possible
 if command -v xdg-open >/dev/null 2>&1; then
   xdg-open "http://localhost:5173" >/dev/null 2>&1 || true
 elif [[ "$OSTYPE" == "darwin"* ]]; then

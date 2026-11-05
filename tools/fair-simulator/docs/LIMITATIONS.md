@@ -1,152 +1,56 @@
 # FAIR Risk Quantification Tool – Scope & Limitations
 
-This tools is a prototype designed as a **learning and exploration tool** for FAIR practitioners, not as a drop-in replacement for a fully governed commercial platform.
+A learning and exploration tool for FAIR practitioners: transparent, but not a governed production risk engine. Using it for decisions needs governance, model risk management and calibration to your environment.
 
-## 1. What the Tool Does
+## 1. Scope
 
-- Monte Carlo simulation of FAIR factors:
-  - TEF, Susceptibility, Loss Magnitude, SLEF
-- Calculation of:
-  - LEF (events/year)
-  - LM (currency/event)
-  - ALE (currency/year)
-- Sensitivity analysis:
-  - Local “what-if” analysis around a baseline factor (P50)
-- Portfolio aggregation:
-  - Independent and correlated aggregation of scenario ALE
-  - Portfolio metrics: total ALE, expected events, weighted average LM
-- Benchmark insights:
-  - IRIS/industry-style LEF/LM reference values by industry and revenue tier
+The analyst still does:
+- **Scenario scoping:** adverse outcome, asset, threat community, path.
+- **Deriving inputs** from telemetry (logs, scans, phishing data); there is no integration with CMDB, SIEM, BAS or ticketing.
+- **Control modelling:** mapping a control or project to changes in TEF, susceptibility or loss magnitude.
+- **Decisions:** outputs are inputs to a decision, not recommendations.
 
-## 2. What the Tool Does *Not* Do
+## 2. Calibration and Input Data
 
-The tool intentionally does **not** automate:
+- **Not calibrated to any environment.** Every input is the analyst's; check modelled frequencies and magnitudes against your own experience, and use the IRIS benchmarks as anchors, not ground truth.
+- **Public loss data is incomplete:** under-reported, left-censored (below deductibles and reporting thresholds) and right-truncated (capped at policy limits). The engine makes no adjustment; correcting for it is part of choosing the inputs.
 
-- Scenario selection and scoping
-  - Humans must define the adverse outcome, asset, threat community, and path.
-- Data derivation:
-  - Converting telemetry (e.g., logs, scans, phishing stats) into TEF/Susceptibility inputs. This is perhaps the scope of future work.
-- Control modeling:
-  - Mapping specific controls or projects to precise changes in TEF/Susceptibility/LM. Again, perhaps the scope of future work.
-- Telemetry ingestion:
-  - There is no direct integration with CMDB, SIEM, BAS, or ticketing systems.
-- Capital or budget decisions:
-  - Outputs are *inputs* to decision-making, not automated recommendations.
+## 3. Time Horizons
 
-Many of these steps remain analyst-driven and should involve expert judgment, governance, and peer review.
+Over a horizon of *h* years, expected loss events and mean loss scale with *h*; percentiles do not (a 2-year P90 is not twice the 1-year P90). This assumes a stationary profile: the same threat activity, susceptibility, loss per event and controls throughout. For horizons with planned control changes, model "before" and "after" as separate scenarios.
 
-## 3. Calibration & Real-World Alignment
+## 4. Secondary Loss
 
-- The engine is logically consistent and uses standard distributions (Poisson, Lognormal, Beta-PERT).
-- However, **it is not calibrated to any specific environment** by default.
-- Users must:
-  - Align TEF/Susceptibility to observed incident patterns where possible.
-  - Use benchmarks as *anchors*, not ground truth.
-  - Periodically review whether modeled frequencies and magnitudes are broadly consistent with experience.
+One SLEF gates all three secondary forms (fines and judgments, competitive advantage, reputation) together. The model can't give each form its own probability (e.g. 10% chance of a fine, 30% of a lawsuit) or correlate them.
 
-## 4. Multi-Year Time Horizons
+## 5. Rare Scenarios
 
-**How the tool scales risk over time:**
+Years without loss come straight from the simulated counts (with a loss-event rate λ, a share e^(−λ) of years has none; reported as `p_no_loss`). For rare scenarios the median annual loss is 0 and a few bad years carry the mean: read the mean with the tail (P95, P99, expected shortfall) and `p_no_loss`. The tail then rests on few simulated loss years; if its standard errors are wide, raise the number of iterations.
 
-When analyzing risk over multi-year periods (e.g., 2-year, 5-year horizons):
+## 6. Bursty Frequency
 
-- **LEF scales linearly:** 
-  - If annual LEF = 5 events/year, then 2-year LEF = 10 events
-  - Assumes constant threat activity over the time horizon
-  
-- **ALE scales linearly:**
-  - If annual ALE = $1M, then 2-year ALE = $2M
-  - Since ALE = LEF × LM, and LM is per-event, this follows from LEF scaling
+Real attack counts are burstier than a Poisson.
 
-We are making a critical (and not always realistic) assumption of stationary risk profiles that assumes:
-- Threat landscape remains constant
-- Susceptibility stays the same
-- Loss magnitude per event doesn't change
-- No control improvements or degradation
+| Setting | Burstiness |
+|---|---|
+| `tef_model='poisson'` (default) | Not represented; the tail is understated when counts are bursty. The engine warns when your range is wider than a Poisson allows: then use `negbin` |
+| `tef_model='negbin'` | Represented (shape given or fitted) |
+| `tef_model='lognormal'` | Partly: uncertainty about the rate only |
+| `tef_model='lognormal'` + `tef_dispersion` | Represented; tef-estimator's own model |
 
-This means the approach remains valid for short-term planning where environment is stable
-but not for multi-year scenarios with planned control improvements, major architecture changes, or evolving threat landscape
+Not covered:
+- **No automatic import in the app:** tef-estimator's inputs are entered by hand (in Python, `FAIRInputs(**result.fair_risk_engine_inputs(), ...)`).
+- **One shape per scenario:** use tef-estimator's total, not its per-vector shapes.
+- **Shocks are independent from year to year** (no carry-over, no trend). tef-estimator also reports a trend-included shape (`fair_risk_engine_inputs(basis="raw")`); running both shows how much this matters.
+- **Shocks are independent between scenarios:** a wave hitting several scenarios at once is represented only through the portfolio correlation ([MODEL_REFERENCE](MODEL_REFERENCE.md) §6).
+- **A fitted shape rests on three numbers:** small changes to P10 or P90 can move it a lot. A shape estimated from data is more reliable than one fitted to an elicited range.
 
-**Possible options for future work:**
-- For long horizons with planned changes: Model separate scenarios for "before controls" and "after controls" periods
-- Consider sensitivity analysis on time-dependent factors
+## 7. Very Frequent Loss Events
 
-## 5. Secondary Loss Event Frequency (SLEF) Modeling
+The compound model draws a loss for every simulated loss event, so memory and time grow with years × loss events per year. Above `max_loss_events` (default 20 million) the engine stops with an error instead of running out of memory. For hundreds of loss events a year: fewer simulations, `aggregation='product'` (same mean, overstated tail), or a higher limit on a machine with enough memory.
 
-**The Pragmatic Single-SLEF Approach:**
+## 8. Reading the Results
 
-This tool uses a **simplified secondary loss model** with a single SLEF parameter representing the probability that a primary loss event triggers additional loss forms (e.g., fines, legal costs, reputation damage).
-
-```
-For each primary loss event:
-  - Generate primary loss (e.g., response costs)
-  - Roll dice: Does secondary loss occur? (probability = SLEF)
-  - If yes: Generate secondary loss magnitude
-  - Total loss = Primary + Secondary (if triggered)
-```
-
-**What This Approximates:** Multiple distinct secondary loss forms (fines, lawsuits, customer churn) as a single "gate"
-In reality however, each secondary form may have its own probability and magnitude. This implementation choice is intentional and aligned with the FAIR model, so that it uses one aggregate probability (SLEF) and one aggregate magnitude.
-
-**Limitations:**
-- Cannot distinguish between "10% chance of fine + 30% chance of lawsuit"
-- Cannot model correlations between secondary forms
-- Oversimplifies scenarios with many loss cascades
-
-**Potential for future work:**
- extending to multiple SLEF parameters (SLEF_fines, SLEF_legal, SLEF_reputation) with independent probabilities and magnitudes for more realistic modeling.
-
-## 6. Zero-Probability Edge Cases (p_zero Handling)
-
-**The Challenge:**
-
-When TEF or Susceptibility approaches zero (e.g., TEF = 0.01 attempts/year), the Poisson-driven LEF calculation can produce scenarios where LEF = 0 for some Monte Carlo iterations.
-
-The tool uses a **hybrid Poisson-Bernoulli approach**:
-```python
-# For very low TEF × Susceptibility scenarios:
-if expected_events < threshold:
-    # Model as Bernoulli: "Does ANY event occur?"
-    p_any = 1 - exp(-expected_events)  # Poisson(λ) probability of ≥1 event
-    events = 1 if random() < p_any else 0
-else:
-    # Standard Poisson sampling
-    events = poisson(expected_events)
-```
-
-**What This Means:**
-
-- For **rare scenarios** (LEF < ~0.1): Model becomes "event happens or it doesn't"
-- For **typical scenarios** (LEF ≥ 0.1): Standard Poisson distribution
-- **Prevents mathematical artifacts** where p_zero dominates and ALE collapses to near-zero
-
-**Practical Impact:**
-
-| Annual LEF | p_zero (no events) | Interpretation |
-|------------|-------------------|----------------|
-| 0.01 | ~99% | Extremely rare, likely zero events this year |
-| 0.1 | ~90% | Rare, but non-negligible chance |
-| 1.0 | ~37% | Roughly one event expected |
-| 5.0 | ~0.7% | Multiple events almost certain |
-
-
-
-Without p_zero handling, ultra-rare scenarios can produce misleading ALE estimates where the mean ALE seems significant, but 99% of simulations show $0 loss, which may lead to overweighting the mean vs. the "nothing happens" reality.
-
-
-## 7. Interpretation Limits
-
-- ALE and percentiles are **scenario-level expectations**, not promises.
-- Tail percentiles (P95, P99) in particular should be treated as:
-  - “Stress-test scenarios” rather than precise forecasts.
-- The model does not track:
-  - Dynamic feedback loops (e.g., control improvements after an incident).
-  - Time-varying exposures (e.g., seasonality).
-
-## 8. Audience & Intended Use
-
-This tool is intended to help FAIR practitioners **understand** and **visualize** the impact of their modeling choices.
-
-It is **not** intended to serve as a fully governed, auditable production risk engine without additional processes (governance, model risk management, and calibration to a specific environment).
-
-Use it as a **transparent sandbox and teaching tool**.
+- ALE and percentiles are scenario-level expectations, not forecasts; treat P95/P99 as stress tests.
+- Monte Carlo standard errors measure simulation precision only, not whether inputs or model are right.
+- The model has no feedback loops (e.g. controls improving after an incident) and no time-varying exposure (e.g. seasonality).

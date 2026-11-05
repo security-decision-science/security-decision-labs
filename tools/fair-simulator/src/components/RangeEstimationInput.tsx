@@ -9,7 +9,7 @@ interface RangeEstimationInputProps {
   p90: number;
   onChange: (p10: number, p50: number, p90: number) => void;
   unit?: string;
-  distributionType: 'poisson' | 'lognormal' | 'pert' | 'beta';
+  distributionType: 'poisson' | 'negbin' | 'lognormal' | 'pert' | 'beta';
   min?: number;
   max?: number;
   helpText?: string;
@@ -133,6 +133,7 @@ export function RangeEstimationInput({
   const getDistributionColor = () => {
     switch (distributionType) {
       case 'poisson':
+      case 'negbin':
         return 'emerald';
       case 'lognormal':
         return 'blue';
@@ -148,6 +149,8 @@ export function RangeEstimationInput({
     switch (distributionType) {
       case 'poisson':
         return 'Poisson';
+      case 'negbin':
+        return 'Negative binomial';
       case 'lognormal':
         return 'Lognormal';
       case 'pert':

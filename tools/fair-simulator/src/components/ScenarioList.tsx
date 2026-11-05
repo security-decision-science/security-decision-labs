@@ -10,83 +10,77 @@ const API_BASE_URL =
 
 interface ScenarioListProps {
   scenarios: RiskScenario[];
+  /** Per-scenario results computed by the Dashboard (engine, or labelled offline point estimates) */
+  calculations: Record<string, { ale: number; lef: number }>;
   onSelectScenario: (scenario: RiskScenario) => void;
 }
 
-type IndustryBenchmark = {
+type ScenarioBenchmark = {
   median: number;
   p95?: number;
+  source?: string;
 };
 
 const DEFAULT_IRIS_MEDIAN = 603000; // IRIS 2025 overall baseline
 
-export function ScenarioList({ scenarios, onSelectScenario }: ScenarioListProps) {
-  const [benchmarks, setBenchmarks] = useState<Record<string, IndustryBenchmark>>({});
+export function ScenarioList({ scenarios, calculations, onSelectScenario }: ScenarioListProps) {
+  const [benchmarks, setBenchmarks] = useState<Record<string, ScenarioBenchmark>>({});
   const [loadingBenchmarks, setLoadingBenchmarks] = useState(false);
 
   useEffect(() => {
     async function fetchBenchmarks() {
       setLoadingBenchmarks(true);
       try {
-        // Get unique industries from scenarios
-        const uniqueIndustries = [...new Set(scenarios.map(s => s.industry))];
-
-        // Fetch LM benchmarks for each industry from IRIS 2025
-        const benchmarkPromises = uniqueIndustries.map(async (industry) => {
+        const benchmarkPromises = scenarios.map(async (scenario) => {
           try {
+            const params = new URLSearchParams();
+            params.append('industry', scenario.industry);
+            if (scenario.incidentPattern) {
+              params.append('incident_pattern', scenario.incidentPattern);
+            }
             const response = await fetch(
-                `${API_BASE_URL}/api/benchmarks/lm?industry=${encodeURIComponent(industry)}`
+              `${API_BASE_URL}/api/benchmarks/lm?${params.toString()}`
             );
             const result = await response.json();
 
-            // if (result.success && result.data.industry) {
-            //   return {
-            //     industry,
-            //     median: result.data.industry.median,
-            //   };
-            // }
-            const lm = result.industry || result.overall_baseline || null;
-
-            if (lm && typeof lm.median === 'number') {
+            const patternData = result.incident_pattern;
+            if (patternData && typeof patternData.median === 'number') {
               return {
-                industry,
-                median: lm.median,
-                p95: typeof lm.p95 === 'number' ? lm.p95 : undefined,
+                id: scenario.id,
+                median: patternData.median,
+                p95: typeof patternData.p90 === 'number' ? patternData.p90 : undefined,
+                source: scenario.incidentPattern,
               };
             }
-            // Fallback to IRIS 2025 overall baseline
-            return {
-              industry,
-              median: result.data.overall_baseline?.median || 603000,
-            };
+
+            const industryData = result.industry || result.overall_baseline || null;
+            if (industryData && typeof industryData.median === 'number') {
+              return {
+                id: scenario.id,
+                median: industryData.median,
+                p95: typeof industryData.p95 === 'number' ? industryData.p95 : undefined,
+                source: scenario.industry,
+              };
+            }
+
+            return { id: scenario.id, median: DEFAULT_IRIS_MEDIAN };
           } catch (err) {
-            console.error(`Failed to fetch benchmark for ${industry}:`, err);
-            // Use IRIS 2025 overall baseline as fallback
-            return {
-              industry,
-              median: 603000, // IRIS 2025 overall median
-            };
+            console.error(`Failed to fetch benchmark for ${scenario.name}:`, err);
+            return { id: scenario.id, median: DEFAULT_IRIS_MEDIAN };
           }
         });
 
         const results = await Promise.all(benchmarkPromises);
-
-        const benchmarkMap = results.reduce((acc, { industry, median }) => {
-          acc[industry] = median;
-          return acc;
-        }, {} as Record<string, number>);
-
-        // @ts-ignore
-          setBenchmarks(benchmarkMap);
+        const benchmarkMap: Record<string, ScenarioBenchmark> = {};
+        results.forEach(({ id, ...rest }) => {
+          benchmarkMap[id] = rest;
+        });
+        setBenchmarks(benchmarkMap);
       } catch (error) {
         console.error('Failed to fetch benchmarks:', error);
-        // Use IRIS 2025 overall baseline as ultimate fallback
-        const fallback = scenarios.reduce((acc, scenario) => {
-          acc[scenario.industry] = 603000; // IRIS 2025 overall median
-          return acc;
-        }, {} as Record<string, number>);
-        // @ts-ignore
-          setBenchmarks(fallback);
+        const fallback: Record<string, ScenarioBenchmark> = {};
+        scenarios.forEach(s => { fallback[s.id] = { median: DEFAULT_IRIS_MEDIAN }; });
+        setBenchmarks(fallback);
       } finally {
         setLoadingBenchmarks(false);
       }
@@ -97,28 +91,19 @@ export function ScenarioList({ scenarios, onSelectScenario }: ScenarioListProps)
     }
   }, [scenarios]);
 
-  // Get industry benchmark - use median LM from IRIS 2025
-  // const getIndustryBenchmark = (scenario: RiskScenario): number => {
-  //   return benchmarks[scenario.industry] || 603000; // IRIS 2025 overall median
-  // };
-
-  const getIndustryBenchmark = (scenario: RiskScenario): IndustryBenchmark => {
-    const b = benchmarks[scenario.industry];
+  const getScenarioBenchmark = (scenario: RiskScenario): ScenarioBenchmark => {
+    const b = benchmarks[scenario.id];
     if (b && typeof b.median === 'number') {
-        return b;
+      return b;
     }
     return { median: DEFAULT_IRIS_MEDIAN };
   };
 
   // Calculate metrics for each scenario
   const chartData = scenarios.map((scenario, index) => {
-    const lef = scenario.threatEventFrequency * (scenario.susceptibility / 100);
-    const primaryLoss = scenario.productivity + scenario.response + scenario.replacement;
-    const secondaryLoss = scenario.fines + scenario.competitiveAdvantage + scenario.reputation;
-    const slefProbability = scenario.slef / 100;
-    const slee = primaryLoss + (secondaryLoss * slefProbability);
-    const ale = lef * slee;
-    const industryBenchmark = getIndustryBenchmark(scenario);
+    const lef = calculations[scenario.id]?.lef ?? 0;
+    const ale = calculations[scenario.id]?.ale ?? 0;
+    const industryBenchmark = getScenarioBenchmark(scenario);
 
     return {
       name: scenario.name.length > 20 ? scenario.name.substring(0, 20) + '...' : scenario.name,
@@ -126,9 +111,10 @@ export function ScenarioList({ scenarios, onSelectScenario }: ScenarioListProps)
       industry: scenario.industry,
       lef: parseFloat(lef.toFixed(2)),
       ale: Math.round(ale),
-      benchmark: industryBenchmark.median,      // for the scatter & difference
+      benchmark: industryBenchmark.median,
       benchmarkP95:
         typeof industryBenchmark.p95 === 'number' ? industryBenchmark.p95 : null,
+      benchmarkSource: industryBenchmark.source || scenario.industry,
       scenario,
       color: COLORS[index % COLORS.length],
     };
@@ -141,7 +127,7 @@ export function ScenarioList({ scenarios, onSelectScenario }: ScenarioListProps)
         <div className="mb-6">
           <h2 className="text-lg text-slate-900 mb-1">Scenario Risk Exposure</h2>
           <p className="text-sm text-slate-500">
-            Annual loss exposure per scenario with IRIS 2025 industry benchmarks - click to view details
+            Annual loss exposure per scenario with IRIS 2025 benchmarks (by incident pattern where available, otherwise by industry) - click to view details
           </p>
         </div>
           {loadingBenchmarks && (
@@ -206,7 +192,7 @@ export function ScenarioList({ scenarios, onSelectScenario }: ScenarioListProps)
               </span>
             </div>
             <div className="flex justify-between gap-6">
-              <span>IRIS median (P50):</span>
+              <span>IRIS median — {data.benchmarkSource}:</span>
               <span className="text-slate-700">
                 ${benchmark.toLocaleString()}
               </span>

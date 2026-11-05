@@ -1,6 +1,6 @@
 {
   "name": "fair-risk-quantification-tool",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "FAIR (Factor Analysis of Information Risk) cyber risk quantification tool",
   "private": true,
   "dependencies": {
@@ -50,7 +50,8 @@
     "dev": "node_modules/.bin/vite",
     "build": "node_modules/.bin/tsc && vite build",
     "preview": "node_modules/.bin/vite preview",
-    "start": "node_modules/.bin/vite"
+    "start": "node_modules/.bin/vite",
+    "check:engine-only": "bash scripts/check_engine_only.sh"
   },
   "browserslist": {
     "production": [

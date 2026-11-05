@@ -33,13 +33,7 @@ This tool incorporates benchmark data from:
 **IRIS 2025 (Information Risk Insights Study)**
 - **Author:** Cyentia Institute (https://www.cyentia.com/)
 - **Access:** Available at https://www.cyentia.com/iris2025/
-- **Usage:** Statistical parameters extracted with full source attribution
-- **Purpose:** "To aid community efforts to manage cyber risk" (IRIS 2025, p. 2)
-
-**Data Extracted:**
-- Annual incident probabilities by industry/revenue (Figures 7, 8)
-- Median and 95th percentile losses by sector/revenue (Tables 1, Figure A3)
-- Loss distribution parameters for FAIR scenario calibration
+- **Usage:** annual incident probabilities and median / 95th-percentile losses by industry and revenue, as reference benchmarks (the simulation doesn't use them); each value cites its source in `fair_risk_engine/data/iris2025_benchmarks.json`
 
 **Full Citation:**
 Cyentia Institute. (2025). *Information Risk Insights Study 2025: It's About Time*. 
@@ -57,12 +51,7 @@ Any deviations from or extensions to the standard FAIR methodology are documente
 
 ## Frontend Dependencies
 
-The React/Vite frontend implementation includes:
-- **shadcn/ui components** - used under [MIT License](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md)
-- **Unsplash photos** - used under [Unsplash License](https://unsplash.com/license)
-
-**Design:**
-- UI mockups created in **Figma**
+React, Recharts and Tailwind CSS (MIT License); Lucide icons (ISC License).
 
 ## Questions About FAIR
 

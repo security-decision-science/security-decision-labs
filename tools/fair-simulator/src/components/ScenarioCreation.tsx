@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { fairApi, type FAIRCalculationResponse, type TefModel } from '@/utils/fairApi.ts';
+import { scenarioToCalculationRequest } from '@/hooks/useFairCalculation.ts';
 import { RiskScenario, ControlSelection } from '../App.tsx';
 import {
   AlertCircle,
@@ -60,7 +62,8 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
     tefP10: 0,
     tefP50: 0,
     tefP90: 0,
-    tefModel: 'poisson' as 'poisson' | 'lognormal',
+    tefModel: 'poisson' as TefModel,
+    tefDispersion: undefined as number | undefined,
     tefDecompose: false,
     contactFreqP10: 0,
     contactFreqP50: 0,
@@ -225,25 +228,13 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
     return formData.susceptibilityP50;
   };
 
-  const calculateLEF = () => {
-    // LEF = TEF (median) × Susceptibility (median as %)
-    return formData.tefP50 * (formData.susceptibilityP50 / 100);
-  };
+  const hasPrimaryLoss = () =>
+    formData.productivity > 0 || formData.response > 0 || formData.replacement > 0;
 
-  const calculatePrimaryLoss = () =>
-    formData.productivity + formData.response + formData.replacement;
+  const hasSecondaryLoss = () =>
+    formData.fines > 0 || formData.competitiveAdvantage > 0 || formData.reputation > 0;
 
-  const calculateSecondaryLoss = () =>
-    formData.fines + formData.competitiveAdvantage + formData.reputation;
-
-  const calculateLM = () => {
-    const primaryLoss = calculatePrimaryLoss();
-    const secondaryLoss = calculateSecondaryLoss();
-    const slefProbability = formData.slef / 100;
-    return primaryLoss + secondaryLoss * slefProbability;
-  };
-
-  const calculateALE = () => calculateLEF() * calculateLM();
+  const hasLoss = () => hasPrimaryLoss() || hasSecondaryLoss();
 
   const handleNext = () => {
     const stepIndex = steps.findIndex((s) => s.id === currentStep);
@@ -259,20 +250,13 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
     }
   };
 
-  const handleSubmit = () => {
-    const scenarioName = generateScenarioName();
-    const scenarioDescription = generateScenarioStatement();
-
-    // Sync range medians to legacy fields for backward compatibility
-    const legacyTEF = formData.tefP50;
-    const legacySusceptibility = formData.susceptibilityP50;
-
-    onCreateScenario({
-      name: scenarioName,
-      description: scenarioDescription,
+  // Point values are the medians; the P10/P90 entered in the LEF step are kept as ranges
+  const buildScenario = () => ({
+      name: generateScenarioName(),
+      description: generateScenarioStatement(),
       industry: formData.industry,
-      threatEventFrequency: legacyTEF,
-      susceptibility: legacySusceptibility,
+      threatEventFrequency: formData.tefP50,
+      susceptibility: formData.susceptibilityP50,
       productivity: formData.productivity,
       response: formData.response,
       replacement: formData.replacement,
@@ -280,9 +264,39 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
       competitiveAdvantage: formData.competitiveAdvantage,
       reputation: formData.reputation,
       slef: formData.slef,
+      tefModel: formData.tefModel,
+      tefDispersion: formData.tefModel === 'poisson' ? undefined : formData.tefDispersion,
+      tefDecomposition: formData.tefDecompose
+        ? {
+            contactFrequency: { p10: formData.contactFreqP10, p50: formData.contactFreqP50, p90: formData.contactFreqP90 },
+            probAction: { p10: formData.probActionP10, p50: formData.probActionP50, p90: formData.probActionP90 },
+          }
+        : undefined,
       controls: formData.controls,
-    });
+      ranges: {
+        tef: { p10: formData.tefP10, p90: formData.tefP90 },
+        susceptibility: { p10: formData.susceptibilityP10, p90: formData.susceptibilityP90 },
+      },
+  });
+
+  const handleSubmit = () => {
+    onCreateScenario(buildScenario());
   };
+
+  // Review step: results come from the simulation engine, never from browser arithmetic
+  const [review, setReview] = useState<FAIRCalculationResponse | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  useEffect(() => {
+    if (currentStep !== 'review' || formData.tefP50 === 0 || !hasLoss()) return;
+    let cancelled = false;
+    setReview(null);
+    setReviewError(null);
+    fairApi.calculate(scenarioToCalculationRequest(buildScenario()))
+      .then(res => { if (!cancelled) setReview(res); })
+      .catch(e => { if (!cancelled) setReviewError(e instanceof Error ? e.message : 'Simulation engine unavailable'); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep]);
 
   const isStepComplete = (step: Step): boolean => {
     switch (step) {
@@ -316,7 +330,7 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
           formData.susceptibilityP50 <= formData.susceptibilityP90
         );
       case 'lm':
-        return calculateLM() > 0;
+        return hasLoss();
       case 'review':
         return true;
       default:
@@ -924,7 +938,7 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
             </div>
 
             {/* Validation Warnings */}
-            {(formData.tefP50 === 0 || calculateLM() === 0) && (
+            {(formData.tefP50 === 0 || !hasLoss()) && (
               <div className="bg-red-50 border-2 border-red-300 rounded-lg p-4 flex items-start gap-3">
                 <AlertCircle className="w-6 h-6 text-red-600 flex-shrink-0 mt-0.5" />
                 <div>
@@ -938,7 +952,7 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
                         LEF step and estimate how often threat events occur.
                       </p>
                     )}
-                    {calculateLM() === 0 && (
+                    {!hasLoss() && (
                       <p>
                         • <strong>Loss Magnitude is 0.</strong> Go back to the LM step and
                         estimate at least one loss form.
@@ -988,16 +1002,20 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
               <div className="space-y-3">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-600">Threat Event Frequency (median)</span>
-                  <span className="text-slate-900">{formData.tefP50}/year</span>
+                  <span className="text-slate-900">
+                    {formData.tefDecompose
+                      ? `contact ${formData.contactFreqP50}/year × action ${formData.probActionP50}% (combined in the simulation)`
+                      : `${formData.tefP50}/year`}
+                  </span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-slate-600">Susceptibility (median)</span>
                   <span className="text-slate-900">{formData.susceptibilityP50}%</span>
                 </div>
                 <div className="flex justify-between items-center bg-slate-100 px-3 py-2 rounded">
-                  <span className="text-slate-700">Loss Event Frequency (TEF × Susc.)</span>
+                  <span className="text-slate-700">Loss Event Frequency (simulated mean)</span>
                   <span className="text-slate-900">
-                    {calculateLEF().toFixed(2)}/year
+                    {review ? `${review.lef.mean.toFixed(2)}/year` : '—'}
                   </span>
                 </div>
               </div>
@@ -1054,7 +1072,7 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
                     </span>
                   </div>
                 )}
-                {calculateSecondaryLoss() > 0 && (
+                {hasSecondaryLoss() && (
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-slate-600">
                       SLEF (Secondary Loss Probability)
@@ -1063,27 +1081,33 @@ export function ScenarioCreation({ onCreateScenario, onCancel }: ScenarioCreatio
                   </div>
                 )}
                 <div className="flex justify-between items-center bg-slate-100 px-3 py-2 rounded">
-                  <span className="text-slate-700">LM (Loss Magnitude)</span>
+                  <span className="text-slate-700">LM per loss event (simulated mean)</span>
                   <span className="text-slate-900">
-                    ${calculateLM().toLocaleString()}
+                    {review?.lm ? `$${Math.round(review.lm.mean).toLocaleString()}` : '—'}
                   </span>
                 </div>
               </div>
 
               <div className="h-px bg-slate-200" />
 
-              {/* Softer ALE card, using calculated ALE */}
+              {reviewError && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-900">
+                  Simulation engine unavailable ({reviewError}). Results appear once the engine is reachable.
+                </div>
+              )}
+
+              {/* Softer ALE card, simulated mean annual loss */}
               <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex items-baseline justify-between">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-xs font-medium tracking-wide uppercase text-slate-500">
                     Annual Loss Exposure (ALE)
                   </span>
                   <span className="text-[11px] text-slate-400">
-                    LEF × Loss Magnitude (median)
+                    Mean simulated annual loss, from each input&apos;s range
                   </span>
                 </div>
                 <span className="text-lg font-semibold text-slate-900 tabular-nums">
-                  ${Math.round(calculateALE()).toLocaleString()}
+                  {review ? `$${Math.round(review.ale.mean).toLocaleString()}` : '—'}
                 </span>
               </div>
             </div>

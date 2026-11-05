@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fair-risk-engine"
+version = "1.1.0"
+description = "Monte Carlo simulation engine for FAIR cyber risk quantification"
+readme = "README-pypi.md"
+license = {text = "CC-BY-NC-SA-4.0"}
+requires-python = ">=3.10"
+authors = [
+    {name = "Laura Voicu"},
+]
+keywords = [
+    "fair",
+    "cyber-risk",
+    "risk-quantification",
+    "monte-carlo",
+    "crq",
+    "information-risk",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Information Technology",
+    "Topic :: Security",
+    "Topic :: Scientific/Engineering",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+]
+
+[project.optional-dependencies]
+# pytest tests
+test = ["pytest>=7.4"]
+# pytest tests_ui: also run `playwright install chromium`, and start the API and the frontend
+ui-test = ["pytest>=7.4", "playwright>=1.40"]
+# the REST API in risk_service/ (same as risk_service/requirements.txt)
+api = ["fastapi>=0.109.0", "uvicorn[standard]>=0.27.0", "pydantic>=2.0.0"]
+
+[project.urls]
+Repository = "https://github.com/security-decision-science/security-decision-labs"
+Documentation = "https://github.com/security-decision-science/security-decision-labs/blob/main/tools/fair-simulator/docs/MODEL_REFERENCE.md"
+Changelog = "https://github.com/security-decision-science/security-decision-labs/blob/main/tools/fair-simulator/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["fair_risk_engine*"]
+
+[tool.setuptools.package-data]
+fair_risk_engine = ["data/*.json"]

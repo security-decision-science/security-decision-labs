@@ -111,7 +111,7 @@ Math: Linearity of expectation (no independence assumption required)
       explanation: zeroLEF 
         ? 'No expected events—frequency-weighted average undefined.'
         : 'Frequency-weighted average loss magnitude per event (USD 2025). More useful than simple average.',
-      subtitle: zeroLEF ? '' : 'per event, USD 2025',
+      subtitle: zeroLEF ? '' : 'per event',
     },
     {
       label: 'Top Scenario Share of Total',
@@ -198,7 +198,7 @@ Math: Linearity of expectation (no independence assumption required)
             </div>
             <p className="text-sm text-amber-700">
               <strong>How we add things up:</strong> We add the expected loss from each scenario to get the portfolio&apos;s total expected annual loss. 
-              This is mathematically exact for means (linearity of expectation); correlation only matters for percentiles/tails, not for the mean.
+              This is mathematically exact for means (linearity of expectation). Correlation does not change the mean; it changes the spread, the percentiles and the tail.
             </p>
             
             {showAssumptions && (
@@ -210,12 +210,20 @@ Math: Linearity of expectation (no independence assumption required)
                   <strong className="text-amber-800">Percentiles don&apos;t add:</strong> Portfolio P50/P90 come from Monte Carlo on the sum of scenarios.
                 </li>
                 <li>
+                  <strong className="text-amber-800">Estimates, not exact values:</strong> Each scenario&apos;s mean is a Monte Carlo estimate with a
+                  standard error (shown on the scenario page). The total is exact given those estimates.
+                </li>
+                <li>
+                  <strong className="text-amber-800">Correlated percentiles are an assumption:</strong> The correlated portfolio view links
+                  scenarios with a Gaussian copula and one common correlation, which is chosen, not estimated.
+                </li>
+                <li>
                   <strong className="text-amber-800">Avoid double-counting:</strong> Make scenarios outcome-distinct. 
                   Example: If &quot;Ransomware&quot; includes SLEF-gated privacy costs when exfiltration occurs, don&apos;t model a separate 
                   &quot;Data Breach&quot; scenario for the same event.
                 </li>
                 <li>
-                  <strong className="text-amber-800">Consistent units:</strong> Same currency (USD, 2025) and time basis (per year).
+                  <strong className="text-amber-800">Consistent units:</strong> All values in USD (2025 dollars), annualized.
                 </li>
                 <li>
                   <strong className="text-amber-800">Scope:</strong> Portfolio reflects only the scenarios modeled here.
